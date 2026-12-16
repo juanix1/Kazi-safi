@@ -204,6 +204,11 @@ async function namesFor(ids) {
   return map;
 }
 const nm = (map, id) => (map[id] && map[id].full_name) || "User";
+function personChip(map, id, label) {
+  const p = map[id] || {}, name = p.full_name || "User";
+  const pic = p.avatar_path ? `<img src="${esc(avatarUrl(p.avatar_path))}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:5px">` : "";
+  return `<span style="display:inline-flex;align-items:center;margin-right:10px">${pic}${label}: ${esc(name)}</span>`;
+}
 
 /* ================= small UI pieces ================= */
 function fundiCard(f) {
@@ -506,7 +511,7 @@ VIEWS.project = async r => {
     <div class="panel" style="margin-top:10px"><h2 style="margin:0">${esc(p.title)}</h2>
     <div style="margin:6px 0">${msBadge(p, ms)}</div>
     <div class="meta">${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
-    <div class="meta">Client: ${esc(nm(names, p.client_id))}${p.fundi_id ? " &middot; Fundi: " + esc(nm(names, p.fundi_id)) : ""}</div>
+    <div class="meta">${personChip(names, p.client_id, "Client")}${p.fundi_id ? personChip(names, p.fundi_id, "Fundi") : ""}</div>
     ${p.details ? `<p style="margin-top:8px">${esc(p.details)}</p>` : ""}
     <div class="actions" style="margin-top:10px">
       ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a>` : ""}
@@ -603,7 +608,7 @@ VIEWS.chat = async r => {
     pollTimer = setInterval(() => redraw().catch(() => {}), 6000);
     try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {}
   };
-  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${esc(nm(names, o))}</h2>
+  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${personChip(names, o, "")}</h2>
     <div class="safe-bar">Chats stay in Kazi Safi and are used if there is a dispute. Phone numbers are hidden. Please do not pay outside the app.</div>
     <div class="chatlog" id="chatLog">${bubbles(first)}</div>
     <form class="chatform" data-form="chat" data-to="${o}" data-pid="${pid}"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">${t("Send")}</button></form>`);
