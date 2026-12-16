@@ -93,6 +93,7 @@ function noProfile() {
 function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
   if (!session) { it.push(["#/rules", t("Rules")], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  it.push(["#/notifications", "Notifications"]);
   if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
@@ -552,7 +553,7 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev, stages, stagePhotos, stageActivity] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
@@ -560,7 +561,8 @@ VIEWS.project = async r => {
     db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle()),
     db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
-    db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at"))
+    db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100))
   ]);
   const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
   const signed = await signedMap(photos.map(x => x.path));
@@ -668,10 +670,22 @@ VIEWS.project = async r => {
       <label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select>
       <label>How was the work?</label><textarea name="body" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
   }
+  h += '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3><p class="sub">A record of project updates and messages. Private chat content is not copied into this history.</p>' +
+    (activity.length ? '<div class="timeline">' + activity.map(ev => '<div class="mrow"><b>' + esc(ev.event_type.replace(/_/g, ' ')) + '</b><div class="meta">' + esc(ev.summary) + ' · ' + fmtT(ev.created_at) + '</div></div>').join('') + '</div>' : '<p class="meta">No activity recorded yet.</p>') + '</section>';
+
   if (p.tracking_level === "large" && p.status === "hired") {
     afterRender = () => { pollTimer = setInterval(() => refresh().catch(() => {}), 15000); };
   }
   return page(h);
+};
+
+/* ---------- notifications ---------- */
+VIEWS.notifications = async () => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  const rows = await db(sb.from("notifications").select("*").eq("user_id", me.id).order("created_at", { ascending: false }).limit(100));
+  return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
+    (rows.length ? rows.map(n => '<div class="proj" style="' + (n.read_at ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.created_at) + '</div><div class="actions">' + (n.project_id ? '<a class="btn btn-ghost btn-sm" href="#/project/' + n.project_id + '">Open project</a>' : '') + (!n.read_at ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n.id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join('') : '<p class="empty">You have no notifications yet.</p>'));
 };
 
 /* ---------- messages ---------- */
@@ -910,6 +924,10 @@ const ACTS = {
     window.__ksPendingVisitPin = null;
     openModal('<h3>Show this one-time PIN to the fundi</h3><div style="font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;padding:20px 4px">' + esc(data.pin) + '</div>' +
       '<p class="note">The PIN expires in 5 minutes and can be used once. The fundi must enter it in their own Kazi Safi account.</p><button class="btn btn-ghost" data-act="closeModal">Close</button>');
+  },
+  async markNotification(el) {
+    await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
+    refresh();
   },
   bigpic(el) { openModal(`<img src="${esc(el.dataset.src)}" alt="Photo" style="width:100%;border-radius:12px;margin-top:8px">`); },
   signupTab(el) {
