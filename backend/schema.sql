@@ -1183,3 +1183,27 @@ begin
   update public.visit_checkins set used_for_milestone_id=m.id,used_at=now() where id=v_checkin;
   update public.milestones set status='working',updated_at=now() where id=m.id;
 end $function$;
+
+
+-- Prevent changing the agreed stage list after any payment milestone has entered active work.
+create or replace function public.fn_add_project_stage(p_project uuid,p_title text,p_description text default null)
+returns uuid language plpgsql security definer set search_path=public as $$
+declare p public.projects%rowtype; v_id uuid; v_idx integer;
+begin
+  select * into p from public.projects where id=p_project for update;
+  if not found or p.fundi_id<>auth.uid() or p.status<>'hired' then raise exception 'Only the assigned fundi can propose stages'; end if;
+  if p.tracking_level<>'large' then raise exception 'Detailed stages are only enabled for large projects'; end if;
+  if exists(select 1 from public.project_stages where project_id=p_project and status in ('in_progress','completed'))
+    or exists(select 1 from public.milestones where project_id=p_project and status in ('working','delivered','released')) then
+    raise exception 'The stage plan is locked after work starts. Agree any major changes with the client first';
+  end if;
+  if (select count(*) from public.project_stages where project_id=p_project and status<>'rejected')>=20 then
+    raise exception 'A project can have at most 20 active stages';
+  end if;
+  if length(trim(coalesce(p_title,'')))<2 or length(trim(p_title))>100 then raise exception 'Stage title must be 2 to 100 characters'; end if;
+  select coalesce(max(idx),-1)+1 into v_idx from public.project_stages where project_id=p_project;
+  insert into public.project_stages(project_id,idx,title,description,status)
+    values(p_project,v_idx,trim(p_title),nullif(trim(coalesce(p_description,'')),''),'proposed') returning id into v_id;
+  insert into public.stage_activity(project_id,stage_id,actor_id,action) values(p_project,v_id,auth.uid(),'proposed');
+  return v_id;
+end $$;
