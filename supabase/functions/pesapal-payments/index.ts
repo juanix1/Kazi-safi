@@ -146,6 +146,15 @@ Deno.serve(async (req: Request) => {
     const activeIpnId = ipnId || ipnSetting?.value || "";
     if (!activeIpnId) return json({ error: "Pesapal notification URL has not been registered. Ask an administrator to register it first." }, 503);
 
+    const { data: sandboxSetting } = await admin.from("app_settings").select("value").eq("key", "pesapal_sandbox_enabled").maybeSingle();
+    const { data: paymentsSetting } = await admin.from("app_settings").select("value").eq("key", "payments_enabled").maybeSingle();
+    if (sandbox && sandboxSetting?.value !== "true") {
+      return json({ error: "Sandbox checkout is disabled for this beta. An administrator must explicitly enable sandbox testing." }, 403);
+    }
+    if (!sandbox && (paymentsSetting?.value !== "true" || !custodyApproved)) {
+      return json({ error: "Live payments are disabled until Kazi Safi's payment and safeguarded-custody arrangements are formally approved." }, 403);
+    }
+
     const milestoneId = String(body.milestoneId || "");
     const { data: milestone, error: milestoneError } = await admin.from("milestones").select("id,project_id,idx,amount,status").eq("id", milestoneId).single();
     if (milestoneError || !milestone) return json({ error: "Milestone not found." }, 404);
