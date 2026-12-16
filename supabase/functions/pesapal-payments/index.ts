@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
     }
     if (!["create-order", "register-ipn"].includes(body.action)) return json({ error: "Unknown action" }, 400);
     const authHeader = req.headers.get("Authorization") || "";
-    const jwt = authHeader.replace(/^Bearer\\s+/i, "");
+    const jwt = authHeader.replace(/^Bearer\s+/i, "");
     if (!jwt) return json({ error: "Sign in before continuing." }, 401);
     const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: "Bearer " + jwt } }, auth: { persistSession: false } });
     const { data: userData, error: authError } = await userClient.auth.getUser(jwt);
