@@ -261,3 +261,27 @@ with check (
       and fa.project_id=((storage.foldername(name))[2])::uuid
   )
 );
+
+
+-- Require field agents to have a profile photograph and phone contact before activation.
+create or replace function public.fn_admin_set_field_agent(p_user uuid,p_active boolean,p_areas text[] default '{}')
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_before jsonb; v_after jsonb;
+begin
+  if auth.uid() is null or not public.is_admin() then raise exception 'Admins only'; end if;
+  if not exists(select 1 from public.profiles where id=p_user) then raise exception 'User account not found'; end if;
+  if p_active and not exists(
+    select 1 from public.profiles pr join public.user_private up on up.id=pr.id
+    where pr.id=p_user and pr.avatar_path is not null and nullif(trim(up.phone),'') is not null
+  ) then raise exception 'The agent must have a profile photograph and phone number before activation'; end if;
+  select to_jsonb(f) into v_before from public.field_agents f where f.user_id=p_user;
+  if p_active then
+    insert into public.field_agents(user_id,service_areas,active,approved_by,updated_at)
+      values(p_user,coalesce(p_areas,'{}'),true,auth.uid(),now())
+    on conflict(user_id) do update set service_areas=excluded.service_areas,active=true,approved_by=auth.uid(),updated_at=now();
+  else update public.field_agents set active=false,updated_at=now() where user_id=p_user;
+  end if;
+  select to_jsonb(f) into v_after from public.field_agents f where f.user_id=p_user;
+  insert into public.admin_audit_logs(actor_id,action,entity_type,entity_id,before_state,after_state)
+    values(auth.uid(),case when p_active then 'field_agent_activated' else 'field_agent_deactivated' end,'field_agent',p_user,coalesce(v_before,'{}'::jsonb),coalesce(v_after,'{}'::jsonb));
+end $$;
