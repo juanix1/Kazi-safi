@@ -299,23 +299,24 @@ create policy ledger_read on public.ledger for select using (
 create or replace function public.fn_create_project(
   p_title text, p_category text, p_area text, p_budget int, p_deadline date, p_details text,
   p_fundi_id uuid default null) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public as $
 declare v_id uuid;
 begin
-  if not exists (select 1 from profiles where id = auth.uid() and role = 'client') then
-    raise exception 'Only clients can post projects';
+  if not exists (select 1 from profiles where id = auth.uid() and role = 'client' and avatar_path is not null) then
+    raise exception 'Clients must complete their profile photograph before posting a project';
   end if;
   if p_fundi_id is not null and not exists (
-       select 1 from fundi_profiles where id = p_fundi_id and status in ('pending','verified')) then
-    raise exception 'That fundi was not found';
-  end if;
+    select 1 from fundi_profiles f join profiles pr on pr.id = f.id
+    where f.id = p_fundi_id and f.status = 'verified' and pr.avatar_path is not null
+      and exists (select 1 from fundi_photos ph where ph.fundi_id = f.id)
+  ) then raise exception 'Only fully verified fundis can be hired'; end if;
   insert into projects(client_id, fundi_id, title, category, area, budget, deadline, details, status)
   values (auth.uid(), p_fundi_id, p_title, p_category, p_area, p_budget, p_deadline, p_details,
           case when p_fundi_id is null then 'open' else 'hired' end)
   returning id into v_id;
   if p_fundi_id is not null then perform _make_milestones(v_id, p_budget); end if;
   return v_id;
-end $$;
+end $;
 
 create or replace function public.fn_submit_bid(p_project uuid, p_price int, p_message text) returns uuid
 language plpgsql security definer set search_path = public as $
@@ -336,18 +337,24 @@ begin
 end $;
 
 create or replace function public.fn_accept_bid(p_bid uuid) returns void
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public as $
 declare b bids%rowtype; p projects%rowtype;
 begin
   select * into b from bids where id = p_bid;
+  if not found then raise exception 'Quote not found'; end if;
   select * into p from projects where id = b.project_id;
   if p.client_id <> auth.uid() then raise exception 'Not your project'; end if;
   if p.status <> 'open' then raise exception 'Project is no longer open'; end if;
+  if not exists (
+    select 1 from fundi_profiles f join profiles pr on pr.id = f.id
+    where f.id = b.fundi_id and f.status = 'verified' and pr.avatar_path is not null
+      and exists (select 1 from fundi_photos ph where ph.fundi_id = f.id)
+  ) then raise exception 'This fundi is no longer verified'; end if;
   update projects set fundi_id = b.fundi_id, budget = b.price, status = 'hired' where id = p.id;
   perform _make_milestones(p.id, b.price);
   update bids set status = 'accepted' where id = b.id;
   update bids set status = 'rejected' where project_id = p.id and id <> b.id;
-end $$;
+end $;
 
 create or replace function public.fn_cancel_project(p_project uuid) returns void
 language plpgsql security definer set search_path = public as $$
