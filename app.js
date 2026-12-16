@@ -449,7 +449,8 @@ VIEWS.post = async r => {
   const pf = fundis.find(f => f.id === pre);
   const today = new Date().toISOString().slice(0, 10);
   afterRender = () => estimate();
-  return page(`<h2>${t("Post a job")}</h2><p class="sub">Tell us what you need built. Pick a fundi, or let verified fundis send you quotes. Payment is split into 3 safe milestones.</p>
+  return page(`<h2>${t("Post a job")}</h2><p class="sub">Tell us what you need built. Pick a fundi, or let verified fundis send you quotes. Payment is split into 3 milestones.</p>
+    ${!me.avatar_path ? '<div class="warnbox">Before posting your first project, add a clear profile photograph so fundis can recognise the client they are working with. <a href="#/profile">Upload your photo in My Profile</a>.</div>' : ""}
     <div class="panel"><form data-form="post">
       <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
       <div class="row"><div><label for="cat">Type of work</label><select id="cat" name="category">${CATS.map(c => `<option ${pf && pf.specialities[0] === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
