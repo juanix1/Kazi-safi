@@ -297,6 +297,7 @@ VIEWS.home = async () => {
     ["Compare quotes", "Review verified fundi profiles, work samples and prices."],
     ["Agree the details", "Use in-app messages to document measurements, materials, finish and delivery expectations."],
     ["Track progress", "For eligible projects, follow agreed work stages, notes and progress photos."],
+    ["Independent inspection", "Large projects may receive a Kazi Safi field-agent inspection before a milestone can be cleared."],
     ["Review the work", "Share feedback after a project is completed. Report safety concerns when needed."]];
   return `<div class="hero"><div class="wrap">
       <h1>Kazi safi, <em>pesa salama.</em></h1>
@@ -318,7 +319,7 @@ VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="
       <li><b>Account accuracy.</b> Use your own account and provide accurate profile information. Public signup cannot grant admin privileges.</li>
       <li><b>Fundi verification.</b> A verified badge means Kazi Safi reviewed submitted identity documents and work samples. It is not a guarantee of character, safety, skill or future conduct.</li>
       <li><b>Keep agreements clear.</b> Use project messages to record scope, measurements, materials, price and expected dates. Kazi Safi's message history is not a substitute for a signed contract.</li>
-      <li><b>Project tracking.</b> Progress stages and photos record work updates; they are not GPS tracking, independent inspection or proof of quality.</li>
+      <li><b>Project tracking and inspections.</b> Progress stages and photos record work updates. Large projects may receive a field-agent inspection before a milestone is cleared. Reports are observations, not a warranty, guarantee of quality or substitute for the client checking the work.</li>
       <li><b>Safety and reporting.</b> Stop an unsafe interaction, preserve relevant evidence and submit a report. For immediate danger contact emergency services or the police. Reporting does not guarantee a particular outcome.</li>
       <li><b>Privacy.</b> Identity documents are restricted to the submitting fundi and authorised administrators. We must publish a reviewed privacy notice and retention/deletion process before collecting identity documents at scale.</li>
       <li><b>Reviews.</b> Reviews are limited to participants in completed projects. Do not submit fake, threatening, discriminatory or private personal information.</li>
@@ -335,16 +336,17 @@ VIEWS.privacy = async () => page(`<h2>Privacy notice</h2><p class="sub">How Kazi
     <ul>
       <li>Account details such as your name, email, phone number, role and service area.</li>
       <li>Fundi profile information, skills, experience, profile photos and work samples.</li>
-      <li>Project details, quotes, messages, stage updates, progress photos, reviews and safety reports.</li>
+      <li>Project details, quotes, messages, stage updates, progress photos, field-agent inspection photographs, checklists, findings, reviews and safety reports.</li>
       <li>For fundi verification, legal name, national ID number and images of both sides of the ID document.</li>
       <li>Visit check-in records used for the one-time QR/PIN process.</li>
     </ul>
     <h3 style="margin-top:14px">Why we use it</h3>
-    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, support safety reports, send notifications and investigate disputes or misuse.</p>
+    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, document field inspections, support safety reports, send notifications and investigate disputes or misuse.</p>
     <h3 style="margin-top:14px">Who can see it</h3>
     <ul>
       <li>Public visitors can see published fundi profile information, work samples and reviews.</li>
-      <li>Project participants can see information shared in their project, including agreed updates and messages.</li>
+      <li>Project participants can see information shared in their project, including agreed updates, messages and field-inspection reports.</li>
+      <li>Assigned field agents can see only the projects assigned to them and the inspection evidence they submit. Authorised administrators can review those reports.</li>
       <li>National ID details and ID images are stored in a private bucket and are intended to be accessible only to the submitting fundi and authorised Kazi Safi administrators. They are not part of the public profile.</li>
       <li>Hosting and database providers process information to operate the service. Kazi Safi does not publish ID documents or sell them.</li>
     </ul>
