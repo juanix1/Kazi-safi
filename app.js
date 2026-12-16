@@ -116,6 +116,10 @@ async function render(opts) {
   stopLive(); afterRender = null;
   const r = route();
   if (r.name === "logout") { if (sb) await sb.auth.signOut(); location.hash = "#/"; return; }
+  if (session && me && ["client", "fundi"].includes(me.role) && !me.avatar_path && r.name !== "profile") {
+    location.hash = "#/profile";
+    return;
+  }
   updateChrome();
   let html;
   try {
@@ -163,6 +167,7 @@ async function upload(bucket, path, blob) {
   if (r.error) throw r.error;
 }
 const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+const avatarUrl = path => path ? sb.storage.from("avatars").getPublicUrl(path).data.publicUrl : "";
 async function signedMap(paths) {
   const out = {};
   if (!paths.length) return out;
@@ -177,14 +182,14 @@ async function loadFundis(includeRejected) {
   if (!fp.length) return [];
   const ids = fp.map(f => f.id);
   const [profs, ratings, photos] = await Promise.all([
-    db(sb.from("profiles").select("id,full_name,area").in("id", ids)),
+    db(sb.from("profiles").select("id,full_name,area,avatar_path").in("id", ids)),
     db(sb.from("fundi_ratings").select("*")),
     db(sb.from("fundi_photos").select("*").in("fundi_id", ids).order("created_at", { ascending: false }))
   ]);
   return fp.map(f => {
     const p = profs.find(x => x.id === f.id) || {}, r = ratings.find(x => x.fundi_id === f.id);
     return {
-      id: f.id, name: p.full_name || "Fundi", area: p.area || "", bio: f.bio || "", specialities: f.specialities || [], years: f.years_experience || 0,
+      id: f.id, name: p.full_name || "Fundi", area: p.area || "", avatar: avatarUrl(p.avatar_path), bio: f.bio || "", specialities: f.specialities || [], years: f.years_experience || 0,
       status: f.status, verified: f.status === "verified", rating: r ? Number(r.avg_rating) : 0, reviews: r ? r.review_count : 0,
       photos: photos.filter(x => x.fundi_id === f.id).map(x => ({ id: x.id, path: x.path, url: pubUrl(x.path), category: x.category }))
     };
@@ -205,7 +210,7 @@ function fundiCard(f) {
   const rate = f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews})` : '<span class="meta">New</span>';
   const canHire = !me || me.role === "client";
   return `<div class="fundi">
-    <div class="top"><div class="av">${esc(initials(f.name))}</div><div>
+    <div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div>
       <h3>${esc(f.name)}</h3>
       <div class="meta">${esc(f.area)}${f.area ? " &middot; " : ""}${rate}</div>
       ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}
@@ -363,7 +368,7 @@ VIEWS.fundi = async r => {
   const revs = await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
   const canHire = !me || me.role === "client";
   return page(`<a class="meta" href="#/fundis">&larr; All fundis</a>
-    <div class="panel" style="margin-top:10px"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
+    <div class="panel" style="margin-top:10px"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
       <div class="meta">${esc(f.area)} &middot; ${f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews} reviews)` : "No reviews yet"}</div>
       ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}</div></div>
       ${f.bio ? `<p style="margin-top:12px">${esc(f.bio)}</p>` : ""}
@@ -618,12 +623,13 @@ VIEWS.profile = async r => {
       <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>`;
     fundiBlock += `<h3 style="margin:18px 0 8px">Photos of your past work</h3>
       <p class="note">Good photos win jobs. Add clear pictures of finished furniture.</p>
-      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Add photo</label><input type="file" id="pf" accept="image/*" hidden data-change="portfolioPhoto">
+      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Take or upload work photo</label><input type="file" id="pf" accept="image/*" capture="environment" hidden data-change="portfolioPhoto">
       <div class="pgrid" style="margin-top:10px">${photos.map(p => `<div><img src="${esc(pubUrl(p.path))}" alt="Past work" loading="lazy"><button class="btn btn-red btn-sm" style="width:100%;margin-top:4px" data-act="delPhoto" data-id="${p.id}" data-path="${esc(p.path)}">Delete</button></div>`).join("")}</div>`;
   }
   const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Contact Kazi Safi.</div>' : '<div class="badge">Verification pending: Kazi Safi will check your ID and work.</div>') : "";
   return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
-    <div class="panel" style="margin-top:12px"><form id="profForm" data-form="profile">
+    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge bad">Required</span></b><p class="note">Use a clear, recent photo of your face. This helps the other person recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
+    <form id="profForm" data-form="profile">
       <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
       <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
       <div><label>${t("Phone number")}</label><input name="phone" inputmode="tel" value="${esc(priv.phone || "")}"></div></div>
@@ -682,7 +688,7 @@ VIEWS.admin = async () => {
       <div class="meta">Gross ${ksh(l.gross)}, fee ${ksh(l.fee)} &middot; ${fmtT(l.created_at)}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="markPaid" data-l="${l.id}">Mark as paid</button></div></div>`; }).join("") : '<p class="empty">No payouts waiting.</p>';
 
   h += `<h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
-  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; return `<div class="proj"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
+  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
       ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
       <div class="actions" style="margin-top:8px">${f.status !== "verified" ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
@@ -796,7 +802,7 @@ const FORMS = {
     if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
     const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta, emailRedirectTo: window.location.origin + "/" } });
     if (error) throw error;
-    if (data.session) { setTimeout(() => { location.hash = role === "fundi" ? "#/profile" : "#/post"; }, 0); toast(role === "fundi" ? "Welcome! Now add photos of your work." : "Welcome to Kazi Safi!"); }
+    if (data.session) { setTimeout(() => { location.hash = "#/profile"; }, 0); toast("Welcome to Kazi Safi! Add your required profile photograph to continue."); }
     else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
   },
   async post(f) {
@@ -834,6 +840,7 @@ const FORMS = {
   },
   async profile(f) {
     const d = new FormData(f);
+    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
     await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
@@ -861,8 +868,23 @@ const CHANGES = {
     await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
     toast("Photo added."); refresh();
   },
+  async avatarPhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+    toast("Preparing profile photograph...");
+    const blob = await compress(file, 900, 0.82);
+    const path = me.id + "/profile-" + Date.now() + ".jpg";
+    await upload("avatars", path, blob);
+    const oldPath = me.avatar_path;
+    await db(sb.from("profiles").update({ avatar_path: path }).eq("id", me.id));
+    me.avatar_path = path;
+    if (oldPath) await sb.storage.from("avatars").remove([oldPath]);
+    toast("Profile photograph saved."); refresh();
+  },
   async portfolioPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
+    if (me.role !== "fundi") throw new Error("Only fundis can upload portfolio photos.");
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
     toast("Uploading photo...");
     const blob = await compress(file);
     const path = me.id + "/" + Date.now() + ".jpg";
