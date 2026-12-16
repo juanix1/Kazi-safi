@@ -107,12 +107,6 @@ Deno.serve(async (req: Request) => {
     }
     if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
     const body = await req.json();
-    if (body.action === "status") {
-      const tracking = String(body.orderTrackingId || "");
-      const reference = String(body.merchantReference || "");
-      if (!tracking || !reference) return json({ error: "Missing payment reference" }, 400);
-      return json(await reconcile(tracking, reference));
-    }
     if (!["create-order", "register-ipn"].includes(body.action)) return json({ error: "Unknown action" }, 400);
     const authHeader = req.headers.get("Authorization") || "";
     const jwt = authHeader.replace(/^Bearer\s+/i, "");
