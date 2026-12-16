@@ -139,7 +139,12 @@ const refresh = () => render({ keep: true });
 
 /* ================= modal ================= */
 function openModal(html) { $("mbody").innerHTML = html; $("modal").classList.add("show"); }
-function closeModal() { $("modal").classList.remove("show"); $("mbody").innerHTML = ""; }
+function closeModal() {
+  const scanner = window.__ksQrScanner;
+  if (scanner) { window.__ksQrScanner = null; scanner.stop().then(() => scanner.clear()).catch(() => {}); }
+  window.__ksPendingVisitPin = null;
+  $("modal").classList.remove("show"); $("mbody").innerHTML = "";
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 
 /* ================= photos ================= */
@@ -507,6 +512,8 @@ VIEWS.project = async r => {
   const isClient = p.client_id === me.id, isFundi = p.fundi_id === me.id, isAdmin = me.role === "admin";
   const otherId = isClient ? p.fundi_id : isFundi ? p.client_id : null;
   const myBid = bids.find(b => b.fundi_id === me.id);
+  const visits = (isClient || isFundi) ? await db(sb.from("visit_checkins").select("*").eq("project_id", p.id).order("checked_in_at", { ascending: false }).limit(5)) : [];
+  const visitLog = visits.length ? visits.map(v => '<div class="meta">Verified visit: ' + fmtT(v.checked_in_at) + '</div>').join("") : '<p class="meta">No verified visits recorded yet.</p>';
   let h = `<a class="meta" href="#/projects">&larr; ${isClient ? t("My projects") : t("My jobs")}</a>
     <div class="panel" style="margin-top:10px"><h2 style="margin:0">${esc(p.title)}</h2>
     <div style="margin:6px 0">${msBadge(p, ms)}</div>
@@ -518,6 +525,17 @@ VIEWS.project = async r => {
       ${isClient && ["open", "hired"].includes(p.status) && !ms.some(m => m.status !== "unpaid") ? `<button class="btn btn-red btn-sm" data-act="cancelProject" data-pid="${p.id}">Cancel project</button>` : ""}
       ${me.role === "fundi" && p.status === "open" && !isClient ? `<button class="btn btn-green btn-sm" data-act="quote" data-pid="${p.id}" data-budget="${p.budget}" data-title="${esc(p.title)}" data-price="${myBid ? myBid.price : ""}" data-msg="${myBid ? esc(myBid.message || "") : ""}">${myBid ? "Change quote" : t("Send quote")}</button>` : ""}
     </div></div>`;
+
+  if (p.status === "hired" && isClient) {
+    h += '<div class="panel" style="margin-top:12px"><h3>Safe arrival verification</h3>' +
+      '<p class="note">When the fundi arrives, scan the QR code shown in their Kazi Safi app. Check that the photo and name match the person standing in front of you before revealing the PIN.</p>' +
+      '<button class="btn btn-green" data-act="scanVisitQr" data-pid="' + p.id + '">Scan fundi QR code</button>' + visitLog + '</div>';
+  } else if (p.status === "hired" && isFundi) {
+    h += '<div class="panel" style="margin-top:12px"><h3>Safe visit check-in</h3>' +
+      '<p class="note">Generate a fresh QR pass when you arrive. The client scans it and shares a one-time PIN. Enter that PIN here to record the visit.</p>' +
+      '<div class="actions"><button class="btn btn-green" data-act="issueVisitPass" data-pid="' + p.id + '">Show my visit QR</button>' +
+      '<button class="btn btn-ghost" data-act="enterVisitPin" data-pid="' + p.id + '">Enter client PIN</button></div>' + visitLog + '</div>';
+  }
 
   if (p.status === "open" && isClient) {
     h += `<h3 style="margin:18px 0 8px">Quotes from fundis (${bids.length})</h3>` + (bids.length ? bids.map(b => `<div class="proj"><div class="top"><div class="av">${esc(initials(nm(names, b.fundi_id)))}</div><div><h3>${esc(nm(names, b.fundi_id))} &middot; ${ksh(b.price)}</h3>
@@ -708,6 +726,53 @@ const ACTS = {
   modalBackdrop(el, e) { if (e.target === el) closeModal(); },
   closeModal() { closeModal(); },
   reload() { render(); },
+  async issueVisitPass(el) {
+    const result = await rpc("fn_issue_visit_pass", { p_project: el.dataset.pid });
+    if (!window.QRCode || !window.QRCode.toCanvas) throw new Error("QR generator did not load. Refresh and try again.");
+    openModal('<h3>Your Kazi Safi visit QR</h3><p class="note">Show this code to the client. It expires in 10 minutes and can only be used once.</p><div style="text-align:center;padding:12px"><canvas id="visitQr"></canvas></div><p class="meta" style="text-align:center">Keep this QR inside the Kazi Safi app. Do not post or share it elsewhere.</p>');
+    await window.QRCode.toCanvas($("visitQr"), "KAZISAFI|1|" + el.dataset.pid + "|" + result.token, { width: 250, margin: 2 });
+  },
+  enterVisitPin(el) {
+    openModal('<h3>Confirm client visit PIN</h3><p class="note">Ask the client to read the six-digit PIN displayed in their Kazi Safi app.</p>' +
+      '<form data-form="visitPin" data-pid="' + el.dataset.pid + '"><label>Six-digit PIN</label><input name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="one-time-code">' +
+      '<div style="margin-top:12px"><button class="btn btn-green" type="submit">Verify visit</button></div></form>');
+  },
+  async scanVisitQr(el) {
+    if (!window.Html5Qrcode) throw new Error("QR scanner did not load. Refresh and try again.");
+    openModal('<h3>Scan fundi visit QR</h3><p class="note">Allow camera access. Scan the QR displayed by the assigned fundi.</p><div id="qrReader" style="width:100%;max-width:360px;margin:auto"></div><p class="meta">If the person or photo does not match your assigned fundi, do not reveal the PIN.</p>');
+    const scanner = new window.Html5Qrcode("qrReader");
+    window.__ksQrScanner = scanner;
+    let handled = false;
+    try {
+      await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 220, height: 220 } }, async decoded => {
+        if (handled) return;
+        handled = true;
+        try {
+          const parts = String(decoded).split("|");
+          if (parts.length !== 4 || parts[0] !== "KAZISAFI" || parts[1] !== "1" || parts[2] !== el.dataset.pid) throw new Error("This QR code does not belong to this Kazi Safi job.");
+          await scanner.stop(); await scanner.clear(); window.__ksQrScanner = null;
+          const result = await rpc("fn_scan_visit_qr", { p_project: el.dataset.pid, p_token: parts[3] });
+          window.__ksPendingVisitPin = result;
+          const photo = result.avatar_path ? '<img src="' + esc(avatarUrl(result.avatar_path)) + '" alt="Assigned fundi profile photo" style="width:92px;height:92px;border-radius:50%;object-fit:cover">' : "";
+          openModal('<h3>Check the fundi identity</h3><div style="text-align:center;padding:12px">' + photo + '<h3>' + esc(result.fundi_name || "Assigned fundi") + '</h3></div>' +
+            '<div class="warnbox">Before revealing the PIN, make sure the person physically present matches this verified profile photograph and name. If they do not match, stop the visit.</div>' +
+            '<button class="btn btn-green" data-act="revealVisitPin">The person matches — show PIN</button>' +
+            '<button class="btn btn-ghost" data-act="closeModal" style="margin-left:8px">Do not confirm</button>');
+        } catch (err) { window.__ksQrScanner = null; toast(niceErr(err)); closeModal(); }
+      });
+    } catch (err) {
+      window.__ksQrScanner = null;
+      closeModal();
+      throw new Error("Camera could not start. Check browser camera permission and try again. " + niceErr(err));
+    }
+  },
+  revealVisitPin() {
+    const data = window.__ksPendingVisitPin;
+    if (!data || !data.pin) throw new Error("This PIN is no longer available. Scan a fresh QR code.");
+    window.__ksPendingVisitPin = null;
+    openModal('<h3>Show this one-time PIN to the fundi</h3><div style="font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;padding:20px 4px">' + esc(data.pin) + '</div>' +
+      '<p class="note">The PIN expires in 5 minutes and can be used once. The fundi must enter it in their own Kazi Safi account.</p><button class="btn btn-ghost" data-act="closeModal">Close</button>');
+  },
   bigpic(el) { openModal(`<img src="${esc(el.dataset.src)}" alt="Photo" style="width:100%;border-radius:12px;margin-top:8px">`); },
   signupTab(el) {
     document.querySelectorAll('[data-act="signupTab"]').forEach(b => b.classList.toggle("on", b === el));
@@ -833,6 +898,12 @@ const FORMS = {
     const d = new FormData(f);
     await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
     toast("Thank you for your review."); refresh();
+  },
+  async visitPin(f) {
+    const d = new FormData(f);
+    const result = await rpc("fn_confirm_visit_pin", { p_project: f.dataset.pid, p_pin: String(d.get("pin") || "").trim() });
+    if (!result.ok) { toast(result.message || "Visit PIN could not be verified."); return; }
+    closeModal(); toast("Visit verified and recorded. You can now start the secured work."); refresh();
   },
   async chat(f) {
     const d = new FormData(f), body = String(d.get("body")).trim();
