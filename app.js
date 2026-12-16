@@ -773,8 +773,8 @@ VIEWS.admin = async () => {
   const due = ledger.filter(l => l.type === "release_out" && l.payout_status === "pending");
 
   let h = `<h2>${t("Admin")}</h2><div class="stats">
-    <a class="stat" href="#admin-held" style="text-decoration:none;color:inherit"><b>${ksh(held)}</b><span>Money being held · View</span></a><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
-    <a class="stat" href="#admin-payouts" style="text-decoration:none;color:inherit"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></a><a class="stat" href="#admin-disputes" style="text-decoration:none;color:inherit"><b>${disputes.length}</b><span>Open disputes · View</span></a></div>`;
+    <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Money being held · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
+    <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
   h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Money being held — project payments</h3>`;
   h += heldMilestones.length ? heldMilestones.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)} <span class="badge">${esc(m.status)}</span><div class="meta">${p.id ? `<a href="#/project/${p.id}">Open project</a> · ` : ""}${fmtT(m.updated_at)}</div></div>`; }).join("") : '<p class="empty">No project payments are currently held.</p>';
@@ -809,6 +809,7 @@ VIEWS.admin = async () => {
 
 /* ================= actions (buttons) ================= */
 const ACTS = {
+  adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
   toggleLang() { lang = lang === "en" ? "sw" : "en"; lsSet("ks_lang", lang); refresh(); },
   toggleTheme() { theme = theme === "dark" ? "light" : "dark"; lsSet("ks_theme", theme); applyTheme(); },
   modalBackdrop(el, e) { if (e.target === el) closeModal(); },
