@@ -52,7 +52,7 @@ function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").tex
 
 /* ================= state ================= */
 let sb = null, session = null, me = null, myFundi = null, myAgent = null;
-let settings = { demo: false, fee: 7 };
+let settings = { demo: false, fee: 7, pesapalSandbox: false };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
 const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
@@ -70,7 +70,7 @@ async function loadMe() {
 async function loadSettings() {
   try {
     const rows = await db(sb.from("app_settings").select("*"));
-    rows.forEach(r => { if (r.key === "demo_payments") settings.demo = r.value === "true"; if (r.key === "fee_percent") settings.fee = Number(r.value) || 7; });
+    rows.forEach(r => { if (r.key === "demo_payments") settings.demo = r.value === "true"; if (r.key === "fee_percent") settings.fee = Number(r.value) || 7; if (r.key === "pesapal_sandbox_enabled") settings.pesapalSandbox = r.value === "true"; });
   } catch (e) { /* keep defaults (demo mode) */ }
 }
 
@@ -749,7 +749,11 @@ VIEWS.project = async r => {
       const mp = photos.filter(x => x.milestone_id === m.id);
       let act = "";
       if (isClient) {
-        if (m.status === "unpaid" && prevDone && p.status === "hired") act = settings.demo ? `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>` : `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay with Pesapal ${ksh(m.amount)}</button><span class="meta">Sandbox integration is being configured. Payment is not treated as safeguarded escrow.</span>`;
+        if (m.status === "unpaid" && prevDone && p.status === "hired") {
+        if (settings.demo) act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>`;
+        else if (settings.pesapalSandbox) act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Sandbox checkout ${ksh(m.amount)}</button><span class="meta">Sandbox test only — no escrow or fundi payout.</span>`;
+        else act = '<span class="meta">In-app payments are unavailable during the public beta. Do not pay through this website.</span>';
+      }
         else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
         else if (m.status === "delivered") act = (settings.demo ? `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">Test approval</button>` : '<span class="meta">Delivery recorded. Payout is disabled until a matching customer payment and approved payment-partner arrangement are confirmed.</span>') + ` <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
