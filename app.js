@@ -95,7 +95,7 @@ function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
   if (!session) { it.push(["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
   it.push(["#/notifications", "Notifications"]);
-  if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
+  if (me && me.role === "client" && !(myAgent && myAgent.active)) it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
   if (myAgent && myAgent.active) it.push(["#/agent", "Field Agent"]);
