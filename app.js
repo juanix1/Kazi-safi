@@ -780,6 +780,15 @@ VIEWS.admin = async () => {
     db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
+  const identityRows = fundis.length ? await db(sb.from("fundi_identity_documents").select("*").in("fundi_id", fundis.map(f => f.id))) : [];
+  const identityLinks = {};
+  for (const doc of identityRows) {
+    const [front, back] = await Promise.all([
+      sb.storage.from("identity-documents").createSignedUrl(doc.front_path, 300),
+      sb.storage.from("identity-documents").createSignedUrl(doc.back_path, 300)
+    ]);
+    identityLinks[doc.fundi_id] = { front: front.data && front.data.signedUrl, back: back.data && back.data.signedUrl };
+  }
   const overdue = delivered.filter(m => Date.now() - new Date(m.updated_at).getTime() > 3 * 864e5);
   const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id), ...heldMilestones.map(m => m.project_id)])];
   const projs = pids.length ? await db(sb.from("projects").select("*").in("id", pids)) : [];
@@ -821,7 +830,8 @@ VIEWS.admin = async () => {
   h += `</section><h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
   h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; const canVerify = !!f.avatar && f.photos.length > 0; return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
-      ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
+      \${(() => { const doc = identityRows.find(x => x.fundi_id === f.id), links = identityLinks[f.id] || {}; return doc ? \`<div class="panel" style="margin-top:10px"><b>Private identity verification</b><div class="meta">Legal name: \${esc(doc.legal_name)} · ID number: \${esc(doc.id_number)} · Status: \${esc(doc.status)}</div><div style="margin-top:6px">\${links.front ? \`<a href="\${esc(links.front)}" target="_blank" rel="noopener">View ID front</a>\` : "Front unavailable"} · \${links.back ? \`<a href="\${esc(links.back)}" target="_blank" rel="noopener">View ID back</a>\` : "Back unavailable"}</div>\${doc.review_note ? \`<p class="note">Previous note: \${esc(doc.review_note)}</p>\` : ""}\${doc.status !== "approved" ? \`<div class="actions"><button class="btn btn-green btn-sm" data-act="identityReview" data-fundi="\${f.id}" data-decision="approved">Approve ID documents</button><button class="btn btn-red btn-sm" data-act="identityReview" data-fundi="\${f.id}" data-decision="rejected">Reject / request correction</button></div>\` : '<span class="badge ok">ID approved</span>'}</div>\` : '<div class="warnbox">No national ID documents submitted yet.</div>'; })()}
+      \${f.bio ? \`<p class="meta" style="margin-top:6px">\${esc(f.bio)}</p>\` : ""}\${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
       <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
   return page(h);
@@ -830,6 +840,15 @@ VIEWS.admin = async () => {
 /* ================= actions (buttons) ================= */
 const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  async identityReview(el) {
+    const decision = el.dataset.decision;
+    const note = decision === "rejected" ? (prompt("What must the fundi correct?") || "") : "";
+    if (decision === "rejected" && !note.trim()) return;
+    if (!confirm(decision === "approved" ? "Confirm that the ID images and legal name match the original ID presented by this fundi?" : "Reject these identity documents and request corrections?")) return;
+    await rpc("fn_review_fundi_identity", { p_fundi: el.dataset.fundi, p_decision: decision, p_note: note });
+    toast(decision === "approved" ? "ID documents approved. Complete the remaining fundi checks before full verification." : "Identity documents rejected; fundi must resubmit.");
+    refresh();
+  },
   toggleLang() { lang = lang === "en" ? "sw" : "en"; lsSet("ks_lang", lang); refresh(); },
   toggleTheme() { theme = theme === "dark" ? "light" : "dark"; lsSet("ks_theme", theme); applyTheme(); },
   modalBackdrop(el, e) { if (e.target === el) closeModal(); },
