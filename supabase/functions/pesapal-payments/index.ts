@@ -87,7 +87,13 @@ Deno.serve(async (req: Request) => {
       const tracking = url.searchParams.get("OrderTrackingId")!;
       const reference = url.searchParams.get("OrderMerchantReference") || "";
       const result = await reconcile(tracking, reference);
-      return Response.redirect((Deno.env.get("APP_ORIGIN") || "https://kazi-safi-pi.vercel.app") + "/#/payment-result?status=" + result.status, 302);
+      const { data: paymentRow } = await admin.from("payment_transactions").select("project_id")
+        .eq("merchant_reference", reference).eq("order_tracking_id", tracking).maybeSingle();
+      const origin = (Deno.env.get("APP_ORIGIN") || "https://kazi-safi-pi.vercel.app").replace(/\/$/, "");
+      const destination = origin + "/#/payment-result?status=" + encodeURIComponent(result.status)
+        + "&custody=" + (result.custody_confirmed ? "confirmed" : "not_confirmed")
+        + (paymentRow?.project_id ? "&project=" + encodeURIComponent(paymentRow.project_id) : "");
+      return Response.redirect(destination, 302);
     }
     if (req.method === "GET" || req.method === "POST") {
       const params = req.method === "GET" ? url.searchParams : new URLSearchParams(await req.text());
@@ -109,13 +115,37 @@ Deno.serve(async (req: Request) => {
     }
     if (!["create-order", "register-ipn"].includes(body.action)) return json({ error: "Unknown action" }, 400);
     const authHeader = req.headers.get("Authorization") || "";
-    const jwt = authHeader.replace(/^Bearer\s+/i, "");
-    if (!jwt) return json({ error: "Sign in before paying." }, 401);
+    const jwt = authHeader.replace(/^Bearer\\s+/i, "");
+    if (!jwt) return json({ error: "Sign in before continuing." }, 401);
     const userClient = createClient(supabaseUrl, anonKey, { global: { headers: { Authorization: "Bearer " + jwt } }, auth: { persistSession: false } });
     const { data: userData, error: authError } = await userClient.auth.getUser(jwt);
     if (authError || !userData.user) return json({ error: "Your session has expired. Sign in again." }, 401);
-    if (!ipnId) return json({ error: "Pesapal IPN is not registered yet. Configure PESAPAL_IPN_ID." }, 503);
+
     if (!key || !secret) return json({ error: "Pesapal sandbox credentials are not configured yet." }, 503);
+
+    if (body.action === "register-ipn") {
+      const { data: actor } = await admin.from("profiles").select("role").eq("id", userData.user.id).maybeSingle();
+      if (!actor || actor.role !== "admin") return json({ error: "Only an administrator can register the payment notification URL." }, 403);
+      const bearer = await token();
+      const ipnUrl = Deno.env.get("PESAPAL_IPN_URL") || supabaseUrl + "/functions/v1/pesapal-payments";
+      const response = await fetch(base + "/api/URLSetup/RegisterIPN", {
+        method: "POST",
+        headers: { "Accept": "application/json", "Content-Type": "application/json", "Authorization": "Bearer " + bearer },
+        body: JSON.stringify({ url: ipnUrl, ipn_notification_type: "GET" })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ipn_id) return json({ error: result.message || "Pesapal could not register the notification URL." }, 502);
+      const { error: saveError } = await admin.from("app_settings").upsert(
+        { key: "pesapal_ipn_id", value: String(result.ipn_id) }, { onConflict: "key" }
+      );
+      if (saveError) throw saveError;
+      return json({ registered: true, url: ipnUrl, ipnId: result.ipn_id });
+    }
+
+    const { data: ipnSetting } = await admin.from("app_settings").select("value").eq("key", "pesapal_ipn_id").maybeSingle();
+    const activeIpnId = ipnId || ipnSetting?.value || "";
+    if (!activeIpnId) return json({ error: "Pesapal notification URL has not been registered. Ask an administrator to register it first." }, 503);
+
     const milestoneId = String(body.milestoneId || "");
     const { data: milestone, error: milestoneError } = await admin.from("milestones").select("id,project_id,idx,amount,status").eq("id", milestoneId).single();
     if (milestoneError || !milestone) return json({ error: "Milestone not found." }, 404);
