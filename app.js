@@ -992,7 +992,7 @@ VIEWS.admin = async () => {
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
 
   h += '<section id="admin-field-ops"><h3 style="margin:18px 0 8px">Kazi Safi Project Assurance — Field Operations</h3><p class="note">Large projects (KSh 30,000+) require an approved field inspection for each milestone before release. Agents report evidence; only admins review reports. This does not activate or represent real payment custody.</p>';
-  h += '<div class="panel"><h4>Register a field agent</h4>';
+  h += '<div class="panel"><h4>Register a field agent</h4><p class="note">Only activate a person after you have personally checked their identity, profile photograph and phone contact. This approval is recorded in the admin audit log.</p>';
   h += candidateProfiles.length ? '<form data-form="fieldAgentEnroll"><label>Existing client account</label><select name="user_id" required>'+candidateProfiles.map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+' · '+esc(x.area||"Area not set")+'</option>').join("")+'</select><label>Service areas (comma separated)</label><input name="areas" placeholder="Ruiru, Juja, Thika"><button class="btn btn-green" type="submit">Activate as field agent</button></form>' : '<p class="empty">No eligible client accounts available to register. Create a normal account for the person first.</p>';
   h += '</div>';
   h += '<div class="panel" style="margin-top:10px"><h4>Assign an agent to a large project</h4>';
