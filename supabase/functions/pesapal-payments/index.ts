@@ -107,7 +107,7 @@ Deno.serve(async (req: Request) => {
       if (!tracking || !reference) return json({ error: "Missing payment reference" }, 400);
       return json(await reconcile(tracking, reference));
     }
-    if (body.action !== "create-order") return json({ error: "Unknown action" }, 400);
+    if (!["create-order", "register-ipn"].includes(body.action)) return json({ error: "Unknown action" }, 400);
     const authHeader = req.headers.get("Authorization") || "";
     const jwt = authHeader.replace(/^Bearer\s+/i, "");
     if (!jwt) return json({ error: "Sign in before paying." }, 401);
@@ -137,7 +137,7 @@ Deno.serve(async (req: Request) => {
     const order = {
       id: ref, currency: "KES", amount: milestone.amount,
       description: "Kazi Safi - " + String(project.title || "Project milestone").slice(0, 80),
-      callback_url: callback, notification_id: ipnId,
+      callback_url: callback, notification_id: activeIpnId,
       billing_address: {
         email_address: userData.user.email || "customer@kazisafi.co.ke",
         phone_number: privateInfo?.phone || null,
