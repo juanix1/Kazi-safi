@@ -1094,3 +1094,31 @@ revoke execute on function public.fn_set_project_tracking_level(uuid,text),
 grant execute on function public.fn_set_project_tracking_level(uuid,text),
   public.fn_add_project_stage(uuid,text,text),public.fn_review_project_stage(uuid,boolean,text),
   public.fn_delete_rejected_project_stage(uuid),public.fn_update_project_stage(uuid,text,text) to authenticated;
+
+
+-- Stage tracking policy/index hardening: avoid repeated auth lookups per row and index FKs.
+drop policy if exists project_stages_read on public.project_stages;
+create policy project_stages_read on public.project_stages for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=project_stages.project_id
+    and (p.client_id=(select auth.uid()) or p.fundi_id=(select auth.uid()) or (select public.is_admin())))
+);
+drop policy if exists stage_photos_read on public.stage_photos;
+create policy stage_photos_read on public.stage_photos for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=stage_photos.project_id
+    and (p.client_id=(select auth.uid()) or p.fundi_id=(select auth.uid()) or (select public.is_admin())))
+);
+drop policy if exists stage_photos_insert on public.stage_photos;
+create policy stage_photos_insert on public.stage_photos for insert to authenticated with check (
+  uploaded_by=(select auth.uid()) and exists (
+    select 1 from public.project_stages s join public.projects p on p.id=s.project_id
+    where s.id=stage_photos.stage_id and s.project_id=stage_photos.project_id
+      and s.status='in_progress' and p.fundi_id=(select auth.uid()) and p.tracking_level='large'));
+drop policy if exists stage_activity_read on public.stage_activity;
+create policy stage_activity_read on public.stage_activity for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=stage_activity.project_id
+    and (p.client_id=(select auth.uid()) or p.fundi_id=(select auth.uid()) or (select public.is_admin())))
+);
+create index if not exists stage_photos_project_idx on public.stage_photos(project_id);
+create index if not exists stage_photos_uploaded_by_idx on public.stage_photos(uploaded_by);
+create index if not exists stage_activity_stage_idx on public.stage_activity(stage_id);
+create index if not exists stage_activity_actor_idx on public.stage_activity(actor_id);
