@@ -576,12 +576,13 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
     db(sb.from("disputes").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle()),
+    db(sb.from("client_reviews").select("*").eq("project_id", p.id).maybeSingle()),
     db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at")),
@@ -688,10 +689,14 @@ VIEWS.project = async r => {
       ${d.status === "open" && isAdmin ? `<div class="actions"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div>` : ""}</div>`;
   });
   if (p.status === "completed") {
-    if (rev) h += `<h3 style="margin:18px 0 8px">Review</h3><div class="rv"><span class="stars">${"&#9733;".repeat(rev.rating)}</span> ${esc(rev.body || "")}</div>`;
-    else if (isClient) h += `<h3 style="margin:18px 0 8px">Rate ${esc(nm(names, p.fundi_id))}</h3><div class="panel"><form data-form="review" data-pid="${p.id}">
-      <label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select>
-      <label>How was the work?</label><textarea name="body" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
+    if (isClient) {
+      if (rev) h += `<h3 style="margin:18px 0 8px">Your review of the fundi</h3><div class="rv"><span class="stars">${"&#9733;".repeat(rev.rating)}</span> ${esc(rev.body || "")}</div>`;
+      else h += `<h3 style="margin:18px 0 8px">Rate ${esc(nm(names, p.fundi_id))}</h3><div class="panel"><form data-form="review" data-pid="${p.id}"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>How was the work?</label><textarea name="body" minlength="3" maxlength="1000" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
+    }
+    if (isFundi) {
+      if (clientRev) h += `<h3 style="margin:18px 0 8px">Your review of the client</h3><div class="rv"><span class="stars">${"&#9733;".repeat(clientRev.rating)}</span> ${esc(clientRev.body || "")}</div>`;
+      else h += `<h3 style="margin:18px 0 8px">Rate your client</h3><div class="panel"><form data-form="clientReview" data-pid="${p.id}"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>How was the client experience?</label><textarea name="body" minlength="3" maxlength="1000" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit client review</button></div></form></div>`;
+    }
   }
   h += '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3><p class="sub">A record of project updates and messages. Private chat content is not copied into this history.</p>' +
     (activity.length ? '<div class="timeline">' + activity.map(ev => '<div class="mrow"><b>' + esc(ev.event_type.replace(/_/g, ' ')) + '</b><div class="meta">' + esc(ev.summary) + ' · ' + fmtT(ev.created_at) + '</div></div>').join('') + '</div>' : '<p class="meta">No activity recorded yet.</p>') + '</section>';
@@ -812,13 +817,14 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
-  const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports] = await Promise.all([
+  const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
     db(sb.from("milestones").select("*").eq("status", "delivered")),
     db(sb.from("milestones").select("*").in("status", ["secured", "working", "delivered", "disputed"]).order("updated_at", { ascending: false })),
     db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300)),
-    db(sb.from("safety_reports").select("*").in("status", ["open", "reviewing"]).order("created_at", { ascending: false }).limit(100))
+    db(sb.from("safety_reports").select("*").in("status", ["open", "reviewing"]).order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("admin_audit_logs").select("*").order("created_at", { ascending: false }).limit(100))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
   const identityRows = fundis.length ? await db(sb.from("fundi_identity_documents").select("*").in("fundi_id", fundis.map(f => f.id))) : [];
@@ -889,6 +895,13 @@ VIEWS.admin = async () => {
       ${(f.bio ? '<p class="meta" style="margin-top:6px">' + esc(f.bio) + '</p>' : '') + (f.photos.length ? '<div class="pics" style="margin-top:6px">' + f.photos.slice(0, 6).map(p => '<img src="' + esc(p.url) + '" alt="" data-act="bigpic" data-src="' + esc(p.url) + '">' ).join('') + '</div>' : '<p class="meta">No photos uploaded.</p>')}
       <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Approved ID documents, a profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
+  h += `<section id="admin-audit"><h3 style="margin:16px 0 8px">Sensitive admin action history</h3><p class="note">Records role changes, fundi verification decisions, identity review status, dispute outcomes and payout status changes. Identity numbers and ID images are never copied here.</p>`;
+  if (!auditLogs.length) h += '<p class="empty">No sensitive admin actions recorded yet.</p>';
+  else {
+    const actorNames = await namesFor(auditLogs.map(x => x.actor_id).filter(Boolean));
+    h += auditLogs.map(x => `<div class="rv"><b>${esc(x.action.replace(/_/g, " "))}</b><div class="meta">${esc(x.entity_type)} · ${esc(x.entity_id || "")} · ${esc(nm(actorNames, x.actor_id) || "System")} · ${fmtT(x.created_at)}</div><div class="meta">Before: ${esc(JSON.stringify(x.before_state || {}))} → After: ${esc(JSON.stringify(x.after_state || {}))}</div></div>`).join("");
+  }
+  h += `</section>`;
   return page(h);
 };
 
@@ -1157,6 +1170,11 @@ const FORMS = {
     const d = new FormData(f);
     await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
     toast("Thank you for your review."); refresh();
+  },
+  async clientReview(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_client_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
+    toast("Thank you for sharing your client experience."); refresh();
   },
   async visitPin(f) {
     const d = new FormData(f);
