@@ -601,7 +601,7 @@ VIEWS.project = async r => {
   }
   if (p.status === "open" && myBid && !isClient) h += `<div class="safe-bar" style="margin-top:12px">Your quote: <b>${ksh(myBid.price)}</b> (${esc(myBid.status)}). The client will pick a fundi.</div>`;
 
-  if (p.tracking_level === "large" && p.status === "hired") {
+  if (p.tracking_level === "large" && p.status !== "open" && p.status !== "cancelled") {
     const lockedPlan = stages.some(s => ["in_progress","completed"].includes(s.status));
     h += '<section style="padding:18px 0"><h3>Detailed project progress</h3><p class="sub">The fundi proposes the construction stages. You review the plan, then follow progress photos and updates as each stage is completed.</p><div class="panel">';
     if (!stages.length) h += '<p class="meta">The fundi has not proposed the project stages yet.</p>';
@@ -612,7 +612,7 @@ VIEWS.project = async r => {
       const pics = stagePhotos.filter(x => x.stage_id === stage.id);
       const events = stageActivity.filter(x => x.stage_id === stage.id);
       let controls = "";
-      if (isClient && stage.status === "proposed") controls = '<div class="actions"><button class="btn btn-green btn-sm" data-act="stageApprove" data-stage="'+stage.id+'">Approve stage</button><button class="btn btn-red btn-sm" data-act="stageReject" data-stage="'+stage.id+'">Request changes</button></div>';
+      if (isClient && stage.status === "proposed") controls = '<button class="btn btn-green btn-sm" data-act="stageApprove" data-stage="'+stage.id+'">Approve stage</button><button class="btn btn-red btn-sm" data-act="stageReject" data-stage="'+stage.id+'">Request changes</button>';
       if (isFundi && stage.status === "rejected") controls = '<button class="btn btn-ghost btn-sm" data-act="stageDelete" data-stage="'+stage.id+'">Remove rejected stage</button>';
       if (isFundi && stage.status === "approved" && priorDone) controls = '<button class="btn btn-green btn-sm" data-act="stageStart" data-stage="'+stage.id+'">Start this stage</button>';
       if (isFundi && stage.status === "in_progress") controls = '<label class="btn btn-ghost btn-sm" for="stage-photo-'+stage.id+'" style="margin:0;display:inline-block">Add progress photo</label><input type="file" id="stage-photo-'+stage.id+'" accept="image/*" hidden data-change="stagePhoto" data-pid="'+p.id+'" data-stage="'+stage.id+'"> <button class="btn btn-green btn-sm" data-act="stageComplete" data-stage="'+stage.id+'">Mark stage complete</button>';
@@ -622,7 +622,7 @@ VIEWS.project = async r => {
       if (controls) h += '<div class="actions">'+controls+'</div>';
       h += '</div>';
     });
-    if (isFundi && !lockedPlan) h += '<form data-form="stageAdd" data-pid="'+p.id+'" style="border-top:1px solid var(--line);padding-top:12px;margin-top:10px"><b>Propose a work stage</b><label>Stage name</label><input name="title" required minlength="2" maxlength="100" placeholder="e.g. Assemble bed frame"><label>What will happen in this stage?</label><textarea name="description" maxlength="500" placeholder="Describe the work the client should expect"></textarea><button class="btn btn-green btn-sm" type="submit">Add stage for client approval</button></form>';
+    if (isFundi && p.status === "hired" && !lockedPlan) h += '<form data-form="stageAdd" data-pid="'+p.id+'" style="border-top:1px solid var(--line);padding-top:12px;margin-top:10px"><b>Propose a work stage</b><label>Stage name</label><input name="title" required minlength="2" maxlength="100" placeholder="e.g. Assemble bed frame"><label>What will happen in this stage?</label><textarea name="description" maxlength="500" placeholder="Describe the work the client should expect"></textarea><button class="btn btn-green btn-sm" type="submit">Add stage for client approval</button></form>';
     if (isClient) h += '<p class="note">Approve or request changes to proposed stages. The fundi cannot start a stage until you approve it. Progress updates do not release payments.</p>';
     if (isFundi && lockedPlan) h += '<p class="note">The approved work plan is locked once a stage starts. Discuss any major scope changes with the client in chat.</p>';
     h += '</div></section>';
