@@ -949,7 +949,9 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Pesapal payment connection</h3><p class="note">Connect the Pesapal sandbox notification URL after adding the sandbox Consumer Key and Secret to Supabase Edge Function Secrets. This does not activate escrow or real payouts.</p><button class="btn btn-green btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></section>`;\n\n  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Pesapal payment connection</h3><p class="note">Connect the Pesapal sandbox notification URL after adding the sandbox Consumer Key and Secret to Supabase Edge Function Secrets. This does not activate escrow or real payouts.</p><button class="btn btn-green btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></section>`;
+
+  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
   for (const report of safetyReports) {
     const reportNames = await namesFor([report.reporter_id, report.reported_user_id]);
