@@ -667,6 +667,9 @@ VIEWS.project = async r => {
       <label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select>
       <label>How was the work?</label><textarea name="body" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
   }
+  if (p.tracking_level === "large" && p.status === "hired") {
+    afterRender = () => { pollTimer = setInterval(() => refresh().catch(() => {}), 15000); };
+  }
   return page(h);
 };
 
