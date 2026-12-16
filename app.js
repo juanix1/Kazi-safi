@@ -178,7 +178,7 @@ async function signedMap(paths) {
 
 /* ================= data loaders ================= */
 async function loadFundis(includeRejected) {
-  const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status !== "rejected");
+  const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status === "verified");
   if (!fp.length) return [];
   const ids = fp.map(f => f.id);
   const [profs, ratings, photos] = await Promise.all([
@@ -199,7 +199,7 @@ async function namesFor(ids) {
   ids = [...new Set(ids.filter(Boolean))];
   const map = {};
   if (!ids.length) return map;
-  const rows = await db(sb.from("profiles").select("id,full_name,area,role").in("id", ids));
+  const rows = await db(sb.from("profiles").select("id,full_name,area,role,avatar_path").in("id", ids));
   rows.forEach(r => map[r.id] = r);
   return map;
 }
@@ -424,7 +424,7 @@ function estimate() {
 VIEWS.jobs = async r => {
   if (!session) return loginPrompt("Log in as a fundi to see open jobs.");
   if (!me) return noProfile();
-  if (me.role === "client") return page('<div class="warnbox">The job board is for fundis. You can <a href="#/post">post a job</a> and fundis will send you quotes.</div>');
+  if (me.role !== "fundi" || !myFundi || myFundi.status !== "verified") return page('<div class="warnbox">The job board is available only to verified fundis. Complete your profile and wait for Kazi Safi verification.</div>');
   const [jobs, mine] = await Promise.all([
     db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("bids").select("*").eq("fundi_id", me.id))
@@ -688,10 +688,10 @@ VIEWS.admin = async () => {
       <div class="meta">Gross ${ksh(l.gross)}, fee ${ksh(l.fee)} &middot; ${fmtT(l.created_at)}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="markPaid" data-l="${l.id}">Mark as paid</button></div></div>`; }).join("") : '<p class="empty">No payouts waiting.</p>';
 
   h += `<h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
-  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
+  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; const canVerify = !!f.avatar && f.photos.length > 0; return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
       ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
-      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
+      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
   return page(h);
 };
@@ -757,6 +757,7 @@ const ACTS = {
   markPaid(el) { return rpc("fn_mark_paid", { p_ledger: el.dataset.l }).then(() => { toast("Marked as paid."); refresh(); }); },
   adminStatus(el) {
     const s = el.dataset.s, ok = s === "verified";
+    if (ok && !confirm("Have you personally checked this fundi's original government ID and reviewed at least one genuine work photo? Only confirm if both checks are complete.")) return;
     return rpc("fn_set_fundi_status", { p_fundi: el.dataset.fundi, p_status: s, p_id_checked: ok, p_work_reviewed: ok }).then(() => { toast("Updated."); refresh(); });
   },
   async delPhoto(el) {
