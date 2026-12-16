@@ -167,8 +167,8 @@ function compress(file, max, q) {
     rd.readAsDataURL(file);
   });
 }
-async function upload(bucket, path, blob) {
-  const r = await sb.storage.from(bucket).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+async function upload(bucket, path, blob, contentType = "image/jpeg") {
+  const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
   if (r.error) throw r.error;
 }
 const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
@@ -723,20 +723,40 @@ VIEWS.profile = async r => {
   if (!me) return noProfile();
   const priv = (await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {};
   let fundiBlock = "";
+  let identity = null;
   if (me.role === "fundi" && myFundi) {
-    const photos = await db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false }));
-    fundiBlock = `<h3 style="margin:18px 0 8px">Your work</h3>
-      <div class="label"></div><label>What do you make?</label><div class="checks" id="specs">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}" form="profForm" ${(myFundi.specialities || []).includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
+    const [photos, identityRows] = await Promise.all([
+      db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false })),
+      db(sb.from("fundi_identity_documents").select("legal_name,status,review_note,submitted_at,reviewed_at").eq("fundi_id", me.id).maybeSingle())
+    ]);
+    identity = identityRows || null;
+    const idStatus = identity ? identity.status : "not_submitted";
+    const idLabel = idStatus === "approved" ? "Identity documents approved" : idStatus === "rejected" ? "Identity documents need correction" : idStatus === "pending" ? "Identity documents awaiting review" : "Identity documents not submitted";
+    fundiBlock = `<section class="panel" style="margin:16px 0"><h3>Identity verification</h3>
+      <p><span class="badge ${idStatus === "approved" ? "ok" : idStatus === "rejected" ? "bad" : ""}">${idLabel}</span></p>
+      <p class="note">To protect clients and support accountability, fundis must submit their legal name, national ID number and clear images of both sides of their ID. Only authorised Kazi Safi administrators can access these records. They are never shown on your public profile.</p>
+      ${identity && identity.status === "approved" ? '<p class="note">Your ID documents have been approved. Your overall fundi verification also requires a profile photograph and reviewed work samples.</p>' : `<form data-form="identitySubmit">
+        <label>Full legal name (as printed on your ID)</label><input name="legal_name" required minlength="3" value="${esc(identity && identity.legal_name || me.full_name || "")}">
+        <label>National ID number</label><input name="id_number" required minlength="5" maxlength="30" autocomplete="off" placeholder="Enter your ID number">
+        <label>Front of national ID</label><input name="id_front" type="file" accept="image/*,application/pdf" required>
+        <label>Back of national ID</label><input name="id_back" type="file" accept="image/*,application/pdf" required>
+        <p class="note">Accepted: JPG, PNG, WebP or PDF. Maximum 5 MB per file. Submit only your own documents.</p>
+        ${identity && identity.review_note ? `<p class="warnbox">Admin note: ${esc(identity.review_note)}</p>` : ""}
+        <button class="btn btn-green" type="submit">${identity ? "Resubmit identity documents" : "Submit identity documents"}</button>
+      </form>`}
+    </section>
+    <h3 style="margin:18px 0 8px">Your work</h3>
+      <label>What do you make?</label><div class="checks" id="specs">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}" form="profForm" ${(myFundi.specialities || []).includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
       <div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="${myFundi.years_experience || 0}"></div><div></div></div>
-      <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>`;
-    fundiBlock += `<h3 style="margin:18px 0 8px">Photos of your past work</h3>
-      <p class="note">Good photos win jobs. Add clear pictures of finished furniture.</p>
+      <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>
+      <h3 style="margin:18px 0 8px">Photos of your past work</h3>
+      <p class="note">Add clear pictures of furniture you have made or repaired. At least one work photo is required for verification.</p>
       <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Take or upload work photo</label><input type="file" id="pf" accept="image/*" capture="environment" hidden data-change="portfolioPhoto">
       <div class="pgrid" style="margin-top:10px">${photos.map(p => `<div><img src="${esc(pubUrl(p.path))}" alt="Past work" loading="lazy"><button class="btn btn-red btn-sm" style="width:100%;margin-top:4px" data-act="delPhoto" data-id="${p.id}" data-path="${esc(p.path)}">Delete</button></div>`).join("")}</div>`;
   }
-  const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Contact Kazi Safi.</div>' : '<div class="badge">Verification pending: Kazi Safi will check your ID and work.</div>') : "";
+  const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Review the identity section and contact Kazi Safi.</div>' : '<div class="badge">Verification pending: complete identity verification, profile photo and work portfolio checks.</div>') : "";
   return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
-    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge bad">Required</span></b><p class="note">Use a clear, recent photo of your face. This helps the other person recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
+    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge bad">Required</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
     <form id="profForm" data-form="profile">
       <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
       <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
@@ -966,6 +986,28 @@ const FORMS = {
     const { error } = await sb.auth.updateUser({ password: String(d.get("password")) });
     if (error) throw error;
     toast("Password updated."); location.hash = "#/";
+  },
+  async identitySubmit(f) {
+    const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
+    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
+    for (const file of [front, back]) {
+      if (file.size > 5 * 1024 * 1024) throw new Error("Each ID file must be 5 MB or smaller.");
+      if (!["image/jpeg","image/png","image/webp","application/pdf"].includes(file.type)) throw new Error("Use JPG, PNG, WebP or PDF files only.");
+    }
+    toast("Uploading your private identity documents...");
+    const base = me.id + "/identity-" + Date.now();
+    const frontPath = base + "-front";
+    const backPath = base + "-back";
+    await upload("identity-documents", frontPath, front, front.type);
+    await upload("identity-documents", backPath, back, back.type);
+    await rpc("fn_submit_fundi_identity", {
+      p_legal_name: String(d.get("legal_name")).trim(),
+      p_id_number: String(d.get("id_number")).trim(),
+      p_front_path: frontPath,
+      p_back_path: backPath
+    });
+    toast("Identity documents submitted privately for admin review.");
+    refresh();
   },
   async signup(f) {
     const d = new FormData(f), role = d.get("role") === "fundi" ? "fundi" : "client";
