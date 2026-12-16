@@ -794,7 +794,7 @@ const FORMS = {
     if (role === "fundi" && !specs.length) throw new Error("Pick at least one thing you make.");
     const meta = { role, full_name: String(d.get("full_name")).trim(), area: String(d.get("area")).trim(), phone, mpesa_number: mpesa };
     if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
-    const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta } });
+    const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta, emailRedirectTo: window.location.origin + "/" } });
     if (error) throw error;
     if (data.session) { setTimeout(() => { location.hash = role === "fundi" ? "#/profile" : "#/post"; }, 0); toast(role === "fundi" ? "Welcome! Now add photos of your work." : "Welcome to Kazi Safi!"); }
     else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
