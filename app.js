@@ -289,6 +289,28 @@ function viewSetup() {
 
 VIEWS.notfound = async () => page('<p class="empty">Page not found. <a href="#/">Go home</a></p>');
 
+VIEWS["payment-result"] = async r => {
+  const status = String(r.query.get("status") || "pending").toLowerCase();
+  const custody = r.query.get("custody") === "confirmed";
+  const project = r.query.get("project");
+  let heading = "Payment status is being checked";
+  let message = "The payment provider has not yet confirmed the transaction. Please do not make another payment until the status is checked.";
+  if (status === "completed" && custody) {
+    heading = "Payment confirmed";
+    message = "The payment provider confirmed the transaction and the approved custody arrangement is active for this payment.";
+  } else if (status === "completed") {
+    heading = "Provider reports payment completed";
+    message = "Pesapal reports this transaction as completed. Kazi Safi has not confirmed safeguarded custody, so this is not escrow and the fundi must not treat the milestone as secured. Contact Kazi Safi support before taking further payment-related action.";
+  } else if (status === "failed" || status === "invalid" || status === "reversed") {
+    heading = "Payment was not completed";
+    message = "The provider did not confirm a successful payment. Check your provider message or contact support before trying again.";
+  }
+  return page(`<div class="panel"><h2>${esc(heading)}</h2><p class="sub">${esc(message)}</p>
+    <p class="meta" style="margin-top:12px">Transaction status: <b>${esc(status)}</b></p>
+    ${project ? `<a class="btn btn-green" href="#/project/${encodeURIComponent(project)}">Return to project</a>` : '<a class="btn btn-green" href="#/projects">My projects</a>'}
+    <a class="btn btn-ghost" href="#/">Home</a></div>`);
+};
+
 VIEWS.home = async () => {
   const isFundi = me && me.role === "fundi";
   const c1 = !session ? "#/signup?as=client" : isFundi ? "#/jobs" : "#/post";
