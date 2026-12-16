@@ -50,6 +50,8 @@ Our goal is to make finding skilled service providers, requesting quotations, co
 
 ## Installation
 
+Kazi Safi is currently connected to an existing Supabase project. Its database schema, Row Level Security policies, Data API permissions, photo buckets and Realtime chat publication have been installed.
+
 1. Clone this repository:
 
    `git clone https://github.com/juanix1/Kazi-safi.git`
@@ -58,17 +60,15 @@ Our goal is to make finding skilled service providers, requesting quotations, co
 
    `cd Kazi-safi`
 
-3. Create a Supabase project.
+3. The browser configuration is already in `config.js`. It contains only the Supabase Project URL and a public publishable key.
 
-4. Run `backend/schema.sql` in the Supabase SQL Editor.
-
-5. Configure `config.js` with your Supabase Project URL and anon/public key.
-
-6. Start a local server:
+4. Start a local server:
 
    `python -m http.server 8080`
 
-7. Open `http://localhost:8080` in your browser.
+5. Open `http://localhost:8080` in your browser.
+
+See [backend/SETUP.md](backend/SETUP.md) for authentication and administrator setup. Do not rerun `backend/schema.sql` against the already configured live project.
 
 ## Project Structure
 
