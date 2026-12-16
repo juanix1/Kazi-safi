@@ -1151,3 +1151,35 @@ begin
     insert into public.stage_activity(project_id,stage_id,actor_id,action,note) values(s.project_id,s.id,auth.uid(),'completed',nullif(trim(coalesce(p_note,'')),''));
   end if;
 end $$;
+
+
+-- Large projects must have a client-approved stage plan before the first paid work begins.
+create or replace function public.fn_start_work(p_milestone uuid) returns void
+language plpgsql security definer set search_path=public as $function$
+declare m public.milestones%rowtype; p public.projects%rowtype; v_checkin uuid;
+begin
+  select * into m from public.milestones where id=p_milestone;
+  if not found then raise exception 'Milestone not found'; end if;
+  select * into p from public.projects where id=m.project_id and fundi_id=auth.uid();
+  if not found then raise exception 'Not your job'; end if;
+  if m.status<>'secured' then raise exception 'Money must be secured first'; end if;
+  if not exists(select 1 from public.fundi_profiles f join public.profiles pr on pr.id=f.id
+    where f.id=auth.uid() and f.status='verified' and pr.avatar_path is not null) then
+    raise exception 'Only a currently verified fundi can start this work';
+  end if;
+  if p.tracking_level='large' then
+    if not exists(select 1 from public.project_stages s where s.project_id=p.id) then
+      raise exception 'The fundi must propose detailed work stages and get client approval before starting a large project';
+    end if;
+    if exists(select 1 from public.project_stages s where s.project_id=p.id and s.status in ('proposed','rejected')) then
+      raise exception 'All proposed stages must be approved and rejected stages resolved before work starts';
+    end if;
+  end if;
+  select id into v_checkin from public.visit_checkins
+  where project_id=m.project_id and fundi_id=auth.uid()
+    and used_at is null and checked_in_at>=now()-interval '15 minutes'
+  order by checked_in_at desc limit 1 for update;
+  if not found then raise exception 'Complete the QR scan and client PIN confirmation within 15 minutes before starting work'; end if;
+  update public.visit_checkins set used_for_milestone_id=m.id,used_at=now() where id=v_checkin;
+  update public.milestones set status='working',updated_at=now() where id=m.id;
+end $function$;
