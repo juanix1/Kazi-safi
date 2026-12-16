@@ -433,6 +433,10 @@ begin
     raise exception 'Not your job';
   end if;
   if m.status <> 'secured' then raise exception 'Money must be secured first'; end if;
+  if not exists (select 1 from fundi_profiles f join profiles p on p.id = f.id
+    where f.id = auth.uid() and f.status = 'verified' and p.avatar_path is not null) then
+    raise exception 'Only a currently verified fundi can start this work';
+  end if;
   select id into v_checkin from visit_checkins
   where project_id = m.project_id and fundi_id = auth.uid()
     and used_at is null and checked_in_at >= now() - interval '15 minutes'
@@ -498,7 +502,37 @@ create or replace function public.fn_confirm_visit_pin(p_project uuid,p_pin text
 language plpgsql security definer set search_path = public as $function$
 declare v_pass visit_passes%rowtype; v_checkin uuid; v_attempts smallint;
 begin
-  if length(coalesce(p_pin,'')) <> 6 or p_pin !~ '^[0-9]{6}
+  if not exists (select 1 from fundi_profiles f join profiles p on p.id=f.id
+    where f.id=auth.uid() and f.status='verified' and p.avatar_path is not null) then
+    raise exception 'Only a currently verified fundi can confirm a visit';
+  end if;
+  if length(coalesce(p_pin,'')) <> 6 or p_pin !~ '^[0-9]{6}$' then
+    return jsonb_build_object('ok',false,'attempts_left',5,'message','Enter the six-digit PIN');
+  end if;
+  select * into v_pass from visit_passes where project_id=p_project and fundi_id=auth.uid()
+    and status='scanned' order by created_at desc limit 1 for update;
+  if not found then return jsonb_build_object('ok',false,'attempts_left',0,'message','No scanned QR pass is waiting for confirmation'); end if;
+  if v_pass.pin_expires_at is null or v_pass.pin_expires_at <= now() then
+    update visit_passes set status='expired' where id=v_pass.id;
+    return jsonb_build_object('ok',false,'attempts_left',0,'message','PIN expired. Ask the client to scan a new QR pass');
+  end if;
+  if v_pass.attempts >= 5 then
+    update visit_passes set status='locked' where id=v_pass.id;
+    return jsonb_build_object('ok',false,'attempts_left',0,'message','Too many incorrect attempts. Generate a new QR pass');
+  end if;
+  if v_pass.pin_hash <> encode(digest(p_pin,'sha256'),'hex') then
+    v_attempts := v_pass.attempts+1;
+    update visit_passes set attempts=v_attempts,status=case when v_attempts>=5 then 'locked' else 'scanned' end where id=v_pass.id;
+    return jsonb_build_object('ok',false,'attempts_left',greatest(0,5-v_attempts),
+      'message',case when v_attempts>=5 then 'Too many incorrect attempts. Generate a new QR pass' else 'Incorrect PIN. Try again' end);
+  end if;
+  if not exists(select 1 from projects where id=p_project and fundi_id=auth.uid()
+    and client_id=v_pass.client_id and status='hired') then raise exception 'This job is no longer assigned to you'; end if;
+  update visit_passes set status='verified',verified_at=now() where id=v_pass.id;
+  insert into visit_checkins(project_id,client_id,fundi_id,visit_pass_id)
+    values(p_project,v_pass.client_id,auth.uid(),v_pass.id) returning id into v_checkin;
+  return jsonb_build_object('ok',true,'checkin_id',v_checkin,'checked_in_at',now());
+end $function$;
 
 create or replace function public.fn_deliver(p_milestone uuid) returns void
 language plpgsql security definer set search_path = public as $$
