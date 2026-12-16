@@ -459,7 +459,14 @@ end $function$;
 
 create or replace function public.fn_scan_visit_qr(p_project uuid,p_token text) returns jsonb
 language plpgsql security definer set search_path = public as $function$
-declare v_pass visit_passes%rowtype; v_pin text; v_bytes bytea; v_number bigint; v_pin_expires timestamptz := now()+interval '5 minutes';
+declare
+  v_pass visit_passes%rowtype;
+  v_pin text;
+  v_bytes bytea;
+  v_number bigint;
+  v_pin_expires timestamptz := now()+interval '5 minutes';
+  v_fundi_name text;
+  v_avatar_path text;
 begin
   if not exists(select 1 from projects where id=p_project and client_id=auth.uid() and status='hired') then
     raise exception 'Only the client assigned to this active job can scan the pass';
@@ -468,17 +475,18 @@ begin
   select * into v_pass from visit_passes
     where project_id=p_project and qr_token_hash=encode(digest(p_token,'sha256'),'hex') for update;
   if not found or v_pass.status <> 'issued' then raise exception 'This QR pass is invalid or has already been used'; end if;
-  if v_pass.expires_at <= now() then
-    update visit_passes set status='expired' where id=v_pass.id;
-    raise exception 'This QR pass has expired. Ask the fundi to generate a new one';
-  end if;
+  if v_pass.expires_at <= now() then raise exception 'This QR pass has expired. Ask the fundi to generate a new one'; end if;
+  select p.full_name,p.avatar_path into v_fundi_name,v_avatar_path
+  from profiles p join fundi_profiles f on f.id=p.id
+  where p.id=v_pass.fundi_id and f.status='verified' and p.avatar_path is not null;
+  if not found then raise exception 'The fundi is no longer verified. Do not continue this visit'; end if;
   v_bytes := gen_random_bytes(4);
   v_number := get_byte(v_bytes,0)::bigint*16777216 + get_byte(v_bytes,1)::bigint*65536
             + get_byte(v_bytes,2)::bigint*256 + get_byte(v_bytes,3)::bigint;
   v_pin := lpad((v_number % 1000000)::text,6,'0');
   update visit_passes set pin_hash=encode(digest(v_pin,'sha256'),'hex'),status='scanned',
     qr_scanned_at=now(),pin_expires_at=v_pin_expires,attempts=0 where id=v_pass.id;
-  return jsonb_build_object('pin',v_pin,'expires_at',v_pin_expires);
+  return jsonb_build_object('pin',v_pin,'expires_at',v_pin_expires,'fundi_name',v_fundi_name,'avatar_path',v_avatar_path);
 end $function$;
 
 create or replace function public.fn_confirm_visit_pin(p_project uuid,p_pin text) returns jsonb
