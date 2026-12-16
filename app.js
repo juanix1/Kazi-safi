@@ -812,12 +812,13 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
-  const [fundis, disputes, delivered, heldMilestones, ledger] = await Promise.all([
+  const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
     db(sb.from("milestones").select("*").eq("status", "delivered")),
     db(sb.from("milestones").select("*").in("status", ["secured", "working", "delivered", "disputed"]).order("updated_at", { ascending: false })),
-    db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300))
+    db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300)),
+    db(sb.from("safety_reports").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
   const identityRows = fundis.length ? await db(sb.from("fundi_identity_documents").select("*").in("fundi_id", fundis.map(f => f.id))) : [];
@@ -845,6 +846,13 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Money being held · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
+  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Open safety reports (${safetyReports.length})</h3>`;
+  if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
+  for (const report of safetyReports) {
+    const reportNames = await namesFor([report.reporter_id, report.reported_user_id]);
+    h += `<div class="disp"><b>${esc(report.category.replace(/_/g, " "))}</b><div class="meta">Reported account: ${esc(nm(reportNames, report.reported_user_id))} · Submitted by: ${esc(nm(reportNames, report.reporter_id))} · ${fmtT(report.created_at)}</div><p style="margin:8px 0">${esc(report.details)}</p>${report.project_id ? `<a href="#/project/${report.project_id}">Open related project</a>` : ""}<div class="actions" style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="reviewing">Mark reviewing</button><button class="btn btn-green btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="resolved">Resolve</button><button class="btn btn-red btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="dismissed">Dismiss</button></div></div>`;
+  }
+  h += `</section>`;
   h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Money being held — project payments</h3>`;
   h += heldMilestones.length ? heldMilestones.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)} <span class="badge">${esc(m.status)}</span><div class="meta">${p.id ? `<a href="#/project/${p.id}">Open project</a> · ` : ""}${fmtT(m.updated_at)}</div></div>`; }).join("") : '<p class="empty">No project payments are currently held.</p>';
   h += `</section><section id="admin-disputes"><h3 style="margin:16px 0 8px">Open disputes</h3>`;
@@ -887,6 +895,12 @@ VIEWS.admin = async () => {
 /* ================= actions (buttons) ================= */
 const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  async updateSafetyReport(el) {
+    const note = prompt("Optional admin note (do not include ID numbers or passwords):") || "";
+    if (!confirm("Update this safety report to " + el.dataset.status + "?")) return;
+    await rpc("fn_admin_update_safety_report", { p_report: el.dataset.report, p_status: el.dataset.status, p_note: note });
+    toast("Safety report updated."); refresh();
+  },
   async identityReview(el) {
     const decision = el.dataset.decision;
     const note = decision === "rejected" ? (prompt("What must the fundi correct?") || "") : "";
