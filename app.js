@@ -92,11 +92,12 @@ function noProfile() {
 
 function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
-  if (!session) { it.push(["#/rules", t("Rules")], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  if (!session) { it.push(["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  it.push(["#/notifications", "Notifications"]);
   if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
-  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/logout", t("Log out")]);
+  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/logout", t("Log out")]);
   return it;
 }
 function updateChrome() {
@@ -116,6 +117,10 @@ async function render(opts) {
   stopLive(); afterRender = null;
   const r = route();
   if (r.name === "logout") { if (sb) await sb.auth.signOut(); location.hash = "#/"; return; }
+  if (session && me && ["client", "fundi"].includes(me.role) && !me.avatar_path && r.name !== "profile") {
+    location.hash = "#/profile";
+    return;
+  }
   updateChrome();
   let html;
   try {
@@ -135,7 +140,12 @@ const refresh = () => render({ keep: true });
 
 /* ================= modal ================= */
 function openModal(html) { $("mbody").innerHTML = html; $("modal").classList.add("show"); }
-function closeModal() { $("modal").classList.remove("show"); $("mbody").innerHTML = ""; }
+function closeModal() {
+  const scanner = window.__ksQrScanner;
+  if (scanner) { window.__ksQrScanner = null; scanner.stop().then(() => scanner.clear()).catch(() => {}); }
+  window.__ksPendingVisitPin = null;
+  $("modal").classList.remove("show"); $("mbody").innerHTML = "";
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 
 /* ================= photos ================= */
@@ -158,11 +168,12 @@ function compress(file, max, q) {
     rd.readAsDataURL(file);
   });
 }
-async function upload(bucket, path, blob) {
-  const r = await sb.storage.from(bucket).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+async function upload(bucket, path, blob, contentType = "image/jpeg") {
+  const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
   if (r.error) throw r.error;
 }
 const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+const avatarUrl = path => path ? sb.storage.from("avatars").getPublicUrl(path).data.publicUrl : "";
 async function signedMap(paths) {
   const out = {};
   if (!paths.length) return out;
@@ -173,18 +184,18 @@ async function signedMap(paths) {
 
 /* ================= data loaders ================= */
 async function loadFundis(includeRejected) {
-  const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status !== "rejected");
+  const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status === "verified");
   if (!fp.length) return [];
   const ids = fp.map(f => f.id);
   const [profs, ratings, photos] = await Promise.all([
-    db(sb.from("profiles").select("id,full_name,area").in("id", ids)),
+    db(sb.from("profiles").select("id,full_name,area,avatar_path").in("id", ids)),
     db(sb.from("fundi_ratings").select("*")),
     db(sb.from("fundi_photos").select("*").in("fundi_id", ids).order("created_at", { ascending: false }))
   ]);
   return fp.map(f => {
     const p = profs.find(x => x.id === f.id) || {}, r = ratings.find(x => x.fundi_id === f.id);
     return {
-      id: f.id, name: p.full_name || "Fundi", area: p.area || "", bio: f.bio || "", specialities: f.specialities || [], years: f.years_experience || 0,
+      id: f.id, name: p.full_name || "Fundi", area: p.area || "", avatar: avatarUrl(p.avatar_path), bio: f.bio || "", specialities: f.specialities || [], years: f.years_experience || 0,
       status: f.status, verified: f.status === "verified", rating: r ? Number(r.avg_rating) : 0, reviews: r ? r.review_count : 0,
       photos: photos.filter(x => x.fundi_id === f.id).map(x => ({ id: x.id, path: x.path, url: pubUrl(x.path), category: x.category }))
     };
@@ -194,18 +205,41 @@ async function namesFor(ids) {
   ids = [...new Set(ids.filter(Boolean))];
   const map = {};
   if (!ids.length) return map;
-  const rows = await db(sb.from("profiles").select("id,full_name,area,role").in("id", ids));
+  const rows = await db(sb.from("profiles").select("id,full_name,area,role,avatar_path").in("id", ids));
   rows.forEach(r => map[r.id] = r);
   return map;
 }
 const nm = (map, id) => (map[id] && map[id].full_name) || "User";
+function personChip(map, id, label) {
+  const p = map[id] || {}, name = p.full_name || "User";
+  const pic = p.avatar_path ? `<img src="${esc(avatarUrl(p.avatar_path))}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:5px">` : "";
+  return `<span style="display:inline-flex;align-items:center;margin-right:10px">${pic}${label}: ${esc(name)}</span>`;
+}
+
+/* Approximate service-area centres for map pins; never use a fundi's home address. */
+const AREA_POINTS = {
+  "kahawawendani": [-1.184, 36.906], "kahawa": [-1.181, 36.906],
+  "ruiru": [-1.145, 36.957], "juja": [-1.101, 37.014], "thika": [-1.039, 37.069],
+  "thikaroad": [-1.230, 36.880], "githurai": [-1.206, 36.907], "kasarani": [-1.221, 36.897],
+  "ruaka": [-1.204, 36.778], "kikuyu": [-1.245, 36.666], "westlands": [-1.267, 36.805],
+  "karen": [-1.319, 36.707], "langata": [-1.337, 36.758], "rongai": [-1.396, 36.746],
+  "embakasi": [-1.323, 36.900], "kitengela": [-1.470, 36.960], "syokimau": [-1.360, 36.930],
+  "ngongroad": [-1.300, 36.780], "kilimani": [-1.290, 36.785], "lavington": [-1.280, 36.770],
+  "kileleshwa": [-1.270, 36.780], "eastlands": [-1.290, 36.880], "mombasaroad": [-1.330, 36.880],
+  "limururoad": [-1.250, 36.800]
+};
+function fundiAreaPoint(area) {
+  const key = String(area || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const hit = Object.entries(AREA_POINTS).find(([k]) => key === k || key.includes(k));
+  return hit ? hit[1] : null;
+}
 
 /* ================= small UI pieces ================= */
 function fundiCard(f) {
   const rate = f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews})` : '<span class="meta">New</span>';
   const canHire = !me || me.role === "client";
   return `<div class="fundi">
-    <div class="top"><div class="av">${esc(initials(f.name))}</div><div>
+    <div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div>
       <h3>${esc(f.name)}</h3>
       <div class="meta">${esc(f.area)}${f.area ? " &middot; " : ""}${rate}</div>
       ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}
@@ -257,41 +291,83 @@ VIEWS.home = async () => {
   const isFundi = me && me.role === "fundi";
   const c1 = !session ? "#/signup?as=client" : isFundi ? "#/jobs" : "#/post";
   const c1t = isFundi ? t("Find jobs") : t("Post your project");
-  const steps = [["Agree", "Chat in the app and agree the price and what will be delivered."], ["Pay safely", "The client pays into Kazi Safi. The fundi sees 'Funds secured' and starts."],
-    ["Work and photos", "The fundi posts progress photos at every milestone."], ["Client verifies", "Happy? Approve it. Not happy? Raise a dispute."], ["Money released", "The fundi is paid. Kazi safi!"]];
+  const steps = [["Post a job", "Describe the furniture work, location, budget and expected timing."],
+    ["Compare quotes", "Review verified fundi profiles, work samples and prices."],
+    ["Agree the details", "Use in-app messages to document measurements, materials, finish and delivery expectations."],
+    ["Track progress", "For eligible projects, follow agreed work stages, notes and progress photos."],
+    ["Review the work", "Share feedback after a project is completed. Report safety concerns when needed."]];
   return `<div class="hero"><div class="wrap">
       <h1>Kazi safi, <em>pesa salama.</em></h1>
-      <p>${t("Hire a skilled furniture fundi without the stress. Chat, pay and approve right here. The money is only released when you say the job is good.")}</p>
+      <p>Find skilled furniture fundis, compare quotes and keep project discussions organised. Kazi Safi is currently in beta; in-app payments and escrow are not available.</p>
       <a class="btn btn-gold" href="${c1}">${c1t}</a>
       <a class="btn btn-line" href="#/fundis">${t("Find a fundi")}</a></div></div>
-    <section><div class="wrap"><h2>${t("How Kazi Safi protects you")}</h2><p class="sub">${t("Both sides are covered. No more chasing deposits or arguing about finished work.")}</p>
-      <div class="steps">${steps.map((s, i) => `<div class="step"><b class="n">${i + 1}</b><h3>${t(s[0])}</h3><p>${t(s[1])}</p></div>`).join("")}</div>
-      <p class="note">Every payment is split into 3 milestones (30% / 40% / 30%). All chats stay inside Kazi Safi, so if there is a disagreement we can see what was agreed.</p></div></section>
+    <section><div class="wrap"><h2>How Kazi Safi works</h2><p class="sub">Discover fundis, compare their work and keep project updates in one place.</p>
+      <div class="steps">${steps.map((x,i)=>`<div class="step"><b class="n">${i+1}</b><h3>${esc(x[0])}</h3><p>${esc(x[1])}</p></div>`).join("")}</div>
+      <div class="warnbox" style="margin-top:16px"><b>Beta notice:</b> Payments are disabled. Kazi Safi does not currently collect, hold, refund or pay out money. Do not send money based on a payment screen or claim on this site.</div></div></section>
     ${session ? "" : `<section style="background:var(--bg2)"><div class="wrap"><h2>Are you a carpenter or fundi?</h2>
-      <p class="sub">Get real jobs from clients, build your reputation with reviews, and get paid safely. No more chasing customers for your money.</p>
+      <p class="sub">Create a profile, add examples of your work and respond to client quote requests. Payments are not yet available on the platform.</p>
       <a class="btn btn-green" href="#/signup?as=fundi">${t("I'm a fundi")}</a></div></section>`}`;
 };
 
-VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="sub">Simple rules that keep clients and fundis safe. By using Kazi Safi you agree to them.</p>
-  ${lang === "sw" ? '<div class="safe-bar">Muhtasari: pesa iliyolipwa nje ya app haijalindwa na Kazi Safi haiwajibiki nayo. Lipa na ongea ndani ya app tu.</div>' : ""}
-  <div class="panel rules"><div class="warnbox"><b>Important:</b> Any money paid outside Kazi Safi (cash, direct M-Pesa, bank transfer or any other way) is <b>not protected</b>. Kazi Safi is not accountable for it and cannot help you recover it.</div>
-  <ol>
-    <li><b>Pay only inside the app.</b> Every payment must go through Kazi Safi. If a client or fundi asks you to pay or be paid outside, say no and report them.</li>
-    <li><b>Keep all conversations in the app.</b> Chats outside Kazi Safi (calls, WhatsApp, SMS) cannot be used as evidence in a dispute. Phone numbers typed in chat are hidden.</li>
-    <li><b>3 payment milestones.</b> 30% to start, 40% for production and 30% on delivery. Each milestone is held safely and released only after the client approves it.</li>
-    <li><b>Agree the details first.</b> Price, size, wood type, finish and deadline must be agreed in the chat before the client pays. What is not written in the chat cannot be enforced.</li>
-    <li><b>Photos are required.</b> A fundi must upload at least one progress photo before marking a milestone as delivered.</li>
-    <li><b>Clients must respond quickly.</b> After a milestone is delivered the client has 3 days to approve or raise a dispute. If the client does not respond, Kazi Safi reviews the job and may release the money to the fundi.</li>
-    <li><b>Disputes.</b> Raise a dispute while the milestone is waiting for your approval. Kazi Safi reviews the chat and the photos and decides to release the money to the fundi or refund the client. The money stays held until then. The decision on the app is final.</li>
-    <li><b>Cancellations.</b> Before any money is paid, the client can cancel a project. After money is paid, use the dispute process.</li>
-    <li><b>Fees.</b> Kazi Safi keeps a service fee (currently ${settings.fee}%) from each payment released to the fundi. The client pays only the agreed price.</li>
-    <li><b>Verification.</b> The "Verified" badge means the fundi's ID was checked and past work was reviewed. It is not a guarantee of quality. Always check photos and reviews.</li>
-    <li><b>Be honest.</b> Fake photos, fake reviews, fake payments or abusive behaviour lead to suspension and removal from Kazi Safi.</li>
-    <li><b>Reviews.</b> Only the client of a completed, fully paid project can leave a review.</li>
-    <li><b>Privacy.</b> We only keep the information needed to run the service and do not sell your data. Phone and M-Pesa numbers are private.</li>
-    <li><b>Changes.</b> Kazi Safi may update these rules. Projects already started follow the rules they started under.</li>
-  </ol><p class="note">These rules should be reviewed by a Kenyan lawyer before the service handles real money.</p></div>`);
+VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="sub">Beta platform rules. These are operational terms and must receive Kenyan legal review before commercial launch.</p>
+  <div class="panel rules">
+    <div class="warnbox"><b>Payments are disabled.</b> Kazi Safi does not currently process M-Pesa, hold customer funds, operate escrow, issue refunds or send fundi payouts. Do not send money through or because of this website.</div>
+    <ol>
+      <li><b>Account accuracy.</b> Use your own account and provide accurate profile information. Public signup cannot grant admin privileges.</li>
+      <li><b>Fundi verification.</b> A verified badge means Kazi Safi reviewed submitted identity documents and work samples. It is not a guarantee of character, safety, skill or future conduct.</li>
+      <li><b>Keep agreements clear.</b> Use project messages to record scope, measurements, materials, price and expected dates. Kazi Safi's message history is not a substitute for a signed contract.</li>
+      <li><b>Project tracking.</b> Progress stages and photos record work updates; they are not GPS tracking, independent inspection or proof of quality.</li>
+      <li><b>Safety and reporting.</b> Stop an unsafe interaction, preserve relevant evidence and submit a report. For immediate danger contact emergency services or the police. Reporting does not guarantee a particular outcome.</li>
+      <li><b>Privacy.</b> Identity documents are restricted to the submitting fundi and authorised administrators. We must publish a reviewed privacy notice and retention/deletion process before collecting identity documents at scale.</li>
+      <li><b>Reviews.</b> Reviews are limited to participants in completed projects. Do not submit fake, threatening, discriminatory or private personal information.</li>
+      <li><b>Prohibited conduct.</b> Impersonation, harassment, fraud, fake work samples, fake reviews, threats and attempts to misuse identity documents may result in account restrictions.</li>
+      <li><b>Beta limitations.</b> Kazi Safi is currently a discovery, quote and project-communication beta. Do not treat the platform as a payment intermediary, insurer, security provider or legal adviser.</li>
+    </ol>
+    <p class="note">These rules are a working draft, not legal advice. A Kenyan lawyer and a data-protection professional must review the final terms and privacy notice before the platform handles real payments or identity checks at scale.</p>
+  </div>`);
 
+VIEWS.privacy = async () => page(`<h2>Privacy notice</h2><p class="sub">How Kazi Safi handles personal information during the beta.</p>
+  <div class="panel rules">
+    <div class="warnbox"><b>Beta privacy notice — legal review pending.</b> This is an interim explanation, not a substitute for a Kenyan privacy-law review. The retention schedule and data-subject request process must be formally approved before the service scales up.</div>
+    <h3>Information we collect</h3>
+    <ul>
+      <li>Account details such as your name, email, phone number, role and service area.</li>
+      <li>Fundi profile information, skills, experience, profile photos and work samples.</li>
+      <li>Project details, quotes, messages, stage updates, progress photos, reviews and safety reports.</li>
+      <li>For fundi verification, legal name, national ID number and images of both sides of the ID document.</li>
+      <li>Visit check-in records used for the one-time QR/PIN process.</li>
+    </ul>
+    <h3 style="margin-top:14px">Why we use it</h3>
+    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, support safety reports, send notifications and investigate disputes or misuse.</p>
+    <h3 style="margin-top:14px">Who can see it</h3>
+    <ul>
+      <li>Public visitors can see published fundi profile information, work samples and reviews.</li>
+      <li>Project participants can see information shared in their project, including agreed updates and messages.</li>
+      <li>National ID details and ID images are stored in a private bucket and are intended to be accessible only to the submitting fundi and authorised Kazi Safi administrators. They are not part of the public profile.</li>
+      <li>Hosting and database providers process information to operate the service. Kazi Safi does not publish ID documents or sell them.</li>
+    </ul>
+    <h3 style="margin-top:14px">Storage, retention and your choices</h3>
+    <p>The database is currently hosted in Supabase's Ireland (eu-west-1) region. This means some information is processed outside Kenya. The beta does not yet publish a fixed retention period for identity documents or an automated deletion schedule. Do not submit an ID document unless you understand this limitation. We must finalise retention, deletion and cross-border transfer arrangements with a Kenyan data-protection adviser before scaling identity verification.</p>
+    <p>You may request access to, correction of or deletion of your account information by emailing <a href="mailto:juliasodhisla1@gmail.com">juliasodhisla1@gmail.com</a>. Requests may be limited where records must be retained for a lawful safety, fraud or dispute investigation.</p>
+    <h3 style="margin-top:14px">Security and changes</h3>
+    <p>We use access controls and private storage for identity documents, but no online service can promise absolute security. We will update this notice when the beta's data practices change. Please do not send passwords or payment-card details in messages or safety reports.</p>
+    <p class="note">This interim notice is not legal advice. See <a href="#/rules">Rules and regulations</a>. For commercial launch, the operator must confirm the data controller details, lawful bases, retention periods, processor contracts, cross-border safeguards and statutory rights in a lawyer-reviewed notice.</p>
+  </div>`);
+ 
+VIEWS.help = async () => page(`<h2>Help Centre</h2><p class="sub">Practical guidance for using Kazi Safi safely.</p>
+  <div class="panel rules"><h3>Finding and choosing a fundi</h3><ol>
+    <li>Review the fundi profile photo, verified badge, work samples and available reviews.</li>
+    <li>Compare quotes and agree measurements, materials, finish, price and delivery expectations in writing.</li>
+    <li>For a home visit, compare the arriving person with the assigned profile photo and use the in-app QR/PIN check-in. Do not share the PIN if anything does not match.</li>
+  </ol><h3 style="margin-top:16px">Project updates</h3><ol>
+    <li>Large projects can show stages such as frame assembly, sanding, painting and finishing.</li>
+    <li>Stage updates and photos are records shared by project participants; they are not GPS tracking or independent verification.</li>
+    <li>Use the project chat to record changes to scope and expected dates.</li>
+  </ol><h3 style="margin-top:16px">Safety concerns</h3><p>If someone threatens you, impersonates another person, requests money off-platform or behaves unsafely, stop the interaction, keep evidence and report the account from its profile or project page. For immediate danger, move to a safe place and contact local emergency services or the police. Kazi Safi is not an emergency response service.</p>
+  <div class="warnbox"><b>Payments are disabled.</b> Kazi Safi does not currently receive real M-Pesa payments, hold funds, process refunds or send payouts. Do not transfer money based on this website. Paid work cannot proceed through a protected in-app payment flow yet.</div>
+  <p>Fundi identity documents are private and intended only for the fundi and authorised administrators. A verified badge is not a guarantee of safety, character or workmanship.</p>
+  <p class="note">See <a href="#/rules">Rules and regulations</a>. This guidance is not legal advice.</p></div>`);
+ 
 /* ---------- auth ---------- */
 VIEWS.login = async r => {
   if (session) { location.hash = "#/"; return ""; }
@@ -335,7 +411,7 @@ VIEWS.signup = async r => {
         <label for="bio">About your work</label><textarea id="bio" name="bio" placeholder="e.g. 8 years making beds and wardrobes in solid cypress and mvule"></textarea>
         <p class="note">After signing up you can add photos of your past work. Your profile is shown as "Verification pending" until Kazi Safi checks your ID and work.</p>
       </div>
-      <label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="#/rules" target="_blank">rules and regulations</a>. I understand that money paid outside Kazi Safi is not protected and Kazi Safi is not accountable for it.</span></label>
+      <label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="#/rules" target="_blank">rules and regulations</a> and have read the <a href="#/privacy" target="_blank">privacy notice</a>. I understand that money paid outside Kazi Safi is not protected and Kazi Safi is not accountable for it.</span></label>
       <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Sign up")}</button></div>
     </form><p class="note">Already have an account? <a href="#/login">${t("Log in")}</a></p></div>`);
 };
@@ -343,15 +419,51 @@ VIEWS.signup = async r => {
 /* ---------- fundis ---------- */
 VIEWS.fundis = async () => {
   const list = await loadFundis(false);
-  let filter = "All";
+  let filter = "All", search = "", sort = "recommended", map = null, markerLayer = null;
   const draw = () => {
-    const shown = list.filter(f => filter === "All" || f.specialities.includes(filter));
-    $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No fundis in this category yet. Check back soon.</p>';
+    const q = search.trim().toLowerCase();
+    let shown = list.filter(f => (filter === "All" || f.specialities.includes(filter)) &&
+      (!q || f.name.toLowerCase().includes(q) || f.area.toLowerCase().includes(q) || f.specialities.some(x => x.toLowerCase().includes(q))));
+    if (sort === "rating") shown = shown.slice().sort((a,b) => b.rating - a.rating || b.reviews - a.reviews);
+    if (sort === "experience") shown = shown.slice().sort((a,b) => b.years - a.years || b.rating - a.rating);
+    if (sort === "reviews") shown = shown.slice().sort((a,b) => b.reviews - a.reviews || b.rating - a.rating);
+    $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No verified fundis match those filters. Try another name, area or category.</p>';
     $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+    if (map && markerLayer) {
+      markerLayer.clearLayers();
+      let count = 0;
+      shown.forEach(f => {
+        const point = fundiAreaPoint(f.area);
+        if (!point) return;
+        count++;
+        const popup = '<b>' + esc(f.name) + '</b><br>' + esc(f.area) +
+          '<br><a href="#/fundi/' + f.id + '">View verified profile</a>';
+        L.marker(point, { title: f.name }).bindPopup(popup).addTo(markerLayer);
+      });
+      $("mapCount").textContent = count + " mapped fundi" + (count === 1 ? "" : "s");
+      $("mapCount").textContent += count < shown.length ? " · Some service areas are not mapped yet" : "";
+    }
   };
-  afterRender = () => { $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } }; draw(); };
+  afterRender = () => {
+    $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } };
+    $("fundiSearch").addEventListener("input", e => { search = e.target.value; draw(); });
+    $("fundiSort").addEventListener("change", e => { sort = e.target.value; draw(); });
+    if (window.L && $("fundiMap")) {
+      map = L.map("fundiMap").setView([-1.22, 36.88], 10);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      markerLayer = L.layerGroup().addTo(map);
+      setTimeout(() => map.invalidateSize(), 100);
+    } else {
+      $("mapCount").textContent = "Map could not load. Please refresh while connected to the internet.";
+    }
+    draw();
+  };
   return page(`<h2>${t("Find a fundi you can trust")}</h2><p class="sub">Every fundi is checked by Kazi Safi before getting the Verified badge.</p>
-    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div>
+    <div class="map-panel"><b>Nearby verified fundis</b><p class="map-note">Pins show approximate service areas, not personal home addresses. Tap a pin to view the fundi's profile.</p><div id="fundiMap" role="application" aria-label="Map of verified fundis"></div><p class="map-note" id="mapCount" aria-live="polite">Loading map...</p></div>
+    <div class="row" style="margin:14px 0"><div><label for="fundiSearch">Search by fundi name, service area or skill</label><input id="fundiSearch" type="search" placeholder="e.g. Ruiru, sofas, John"></div><div><label for="fundiSort">Sort fundis</label><select id="fundiSort"><option value="recommended">Recommended</option><option value="rating">Highest rated</option><option value="reviews">Most reviews</option><option value="experience">Most experience</option></select></div></div>
+    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     <div class="grid" id="fundiGrid"></div>`);
 };
 
@@ -363,7 +475,7 @@ VIEWS.fundi = async r => {
   const revs = await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
   const canHire = !me || me.role === "client";
   return page(`<a class="meta" href="#/fundis">&larr; All fundis</a>
-    <div class="panel" style="margin-top:10px"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
+    <div class="panel" style="margin-top:10px"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
       <div class="meta">${esc(f.area)} &middot; ${f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews} reviews)` : "No reviews yet"}</div>
       ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}</div></div>
       ${f.bio ? `<p style="margin-top:12px">${esc(f.bio)}</p>` : ""}
@@ -371,7 +483,7 @@ VIEWS.fundi = async r => {
       ${f.years ? `<p class="meta" style="margin-top:8px">${f.years} years experience</p>` : ""}
       <div class="actions" style="margin-top:14px">
         ${canHire ? `<a class="btn btn-green" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
-        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a>` : ""}</div></div>
+        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : ""}</div></div>
     <h3 style="margin:18px 0 8px">Past work</h3>
     ${f.photos.length ? `<div class="pgrid">${f.photos.map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" data-act="bigpic" data-src="${esc(p.url)}" style="cursor:zoom-in" loading="lazy">`).join("")}</div>` : '<p class="meta">No photos yet.</p>'}
     <h3 style="margin:18px 0 8px">Reviews</h3>
@@ -388,7 +500,8 @@ VIEWS.post = async r => {
   const pf = fundis.find(f => f.id === pre);
   const today = new Date().toISOString().slice(0, 10);
   afterRender = () => estimate();
-  return page(`<h2>${t("Post a job")}</h2><p class="sub">Tell us what you need built. Pick a fundi, or let verified fundis send you quotes. Payment is split into 3 safe milestones.</p>
+  return page(`<h2>${t("Post a job")}</h2><p class="sub">Tell us what you need built. Pick a fundi, or let verified fundis send you quotes. Payment is split into 3 milestones.</p>
+    ${!me.avatar_path ? '<div class="warnbox">Before posting your first project, add a clear profile photograph so fundis can recognise the client they are working with. <a href="#/profile">Upload your photo in My Profile</a>.</div>' : ""}
     <div class="panel"><form data-form="post">
       <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
       <div class="row"><div><label for="cat">Type of work</label><select id="cat" name="category">${CATS.map(c => `<option ${pf && pf.specialities[0] === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
@@ -397,6 +510,11 @@ VIEWS.post = async r => {
       <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
       <label for="deadline">Needed by</label><input id="deadline" name="deadline" type="date" min="${today}" required>
+      <label for="trackingLevel">Project tracking</label><select id="trackingLevel" name="tracking_level">
+        <option value="simple">Simple — small repairs and quick jobs</option>
+        <option value="standard" selected>Standard — a few milestones and progress photos</option>
+        <option value="large">Large — custom construction stages and photo evidence</option>
+      </select><p class="note">For large projects, your fundi will propose a step-by-step work plan for you to review before starting.</p>
       <label for="details">More details (wood type, size, finish)</label><textarea id="details" name="details" placeholder="e.g. Mahogany, dark finish, delivery to 3rd floor"></textarea>
       <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Not sure of the budget? Cost estimator</summary>
         <div class="row" style="margin-top:8px"><div><label>Size</label><select id="eSize" data-change="est"><option value="0.8">Small</option><option value="1" selected>Standard</option><option value="1.35">Large</option></select></div>
@@ -419,7 +537,7 @@ function estimate() {
 VIEWS.jobs = async r => {
   if (!session) return loginPrompt("Log in as a fundi to see open jobs.");
   if (!me) return noProfile();
-  if (me.role === "client") return page('<div class="warnbox">The job board is for fundis. You can <a href="#/post">post a job</a> and fundis will send you quotes.</div>');
+  if (me.role !== "fundi" || !myFundi || myFundi.status !== "verified") return page('<div class="warnbox">The job board is available only to verified fundis. Complete your profile and wait for Kazi Safi verification.</div>');
   const [jobs, mine] = await Promise.all([
     db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("bids").select("*").eq("fundi_id", me.id))
@@ -472,6 +590,7 @@ VIEWS.projects = async () => {
     if (bids.length) extra = `<p class="note">You have ${bids.length} quote(s) waiting for a client's answer. See them on the <a href="#/jobs">Job board</a>.</p>`;
   }
   return page(`<h2>${me.role === "client" ? t("My projects") : t("My jobs")}</h2>
+    <div class="actions" style="margin:8px 0 14px">${me.role === "client" ? '<a class="btn btn-green btn-sm" href="#/post">Post a job</a><a class="btn btn-ghost btn-sm" href="#/fundis">Find fundis</a>' : '<a class="btn btn-green btn-sm" href="#/jobs">Browse jobs</a><a class="btn btn-ghost btn-sm" href="#/profile">Update profile</a>'}<a class="btn btn-ghost btn-sm" href="#/notifications">Notifications</a></div>
     <div class="stats">${tiles.map(x => `<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>${extra}
     ${me.role === "client" ? `<a class="btn btn-green btn-sm" href="#/post">${t("Post a job")}</a>` : ""}
     ${projs.length ? projs.map(p => projCard(p, ms.filter(m => m.project_id === p.id), me.role === "client" ? (p.fundi_id ? "Fundi: " + nm(names, p.fundi_id) : "Waiting for quotes") : "Client: " + nm(names, p.client_id))).join("")
@@ -485,29 +604,48 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
     db(sb.from("disputes").select("*").eq("project_id", p.id).order("created_at")),
-    db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle())
+    db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle()),
+    db(sb.from("client_reviews").select("*").eq("project_id", p.id).maybeSingle()),
+    db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
+    db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100))
   ]);
   const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
   const signed = await signedMap(photos.map(x => x.path));
+  const stageSigned = await signedMap(stagePhotos.map(x => x.path));
   const isClient = p.client_id === me.id, isFundi = p.fundi_id === me.id, isAdmin = me.role === "admin";
   const otherId = isClient ? p.fundi_id : isFundi ? p.client_id : null;
   const myBid = bids.find(b => b.fundi_id === me.id);
+  const visits = (isClient || isFundi) ? await db(sb.from("visit_checkins").select("*").eq("project_id", p.id).order("checked_in_at", { ascending: false }).limit(5)) : [];
+  const visitLog = visits.length ? visits.map(v => '<div class="meta">Verified visit: ' + fmtT(v.checked_in_at) + '</div>').join("") : '<p class="meta">No verified visits recorded yet.</p>';
   let h = `<a class="meta" href="#/projects">&larr; ${isClient ? t("My projects") : t("My jobs")}</a>
     <div class="panel" style="margin-top:10px"><h2 style="margin:0">${esc(p.title)}</h2>
     <div style="margin:6px 0">${msBadge(p, ms)}</div>
-    <div class="meta">${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
-    <div class="meta">Client: ${esc(nm(names, p.client_id))}${p.fundi_id ? " &middot; Fundi: " + esc(nm(names, p.fundi_id)) : ""}</div>
+    <div class="meta">Project ref: KS-${p.id.slice(0,8).toUpperCase()} &middot; ${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
+    <div class="meta">${personChip(names, p.client_id, "Client")}${p.fundi_id ? personChip(names, p.fundi_id, "Fundi") : ""}</div>
     ${p.details ? `<p style="margin-top:8px">${esc(p.details)}</p>` : ""}
     <div class="actions" style="margin-top:10px">
-      ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a>` : ""}
+      ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a><button class="btn btn-ghost btn-sm" type="button" data-act="openSafetyReport" data-user="${otherId}" data-project="${p.id}">Report safety concern</button>` : ""}
       ${isClient && ["open", "hired"].includes(p.status) && !ms.some(m => m.status !== "unpaid") ? `<button class="btn btn-red btn-sm" data-act="cancelProject" data-pid="${p.id}">Cancel project</button>` : ""}
       ${me.role === "fundi" && p.status === "open" && !isClient ? `<button class="btn btn-green btn-sm" data-act="quote" data-pid="${p.id}" data-budget="${p.budget}" data-title="${esc(p.title)}" data-price="${myBid ? myBid.price : ""}" data-msg="${myBid ? esc(myBid.message || "") : ""}">${myBid ? "Change quote" : t("Send quote")}</button>` : ""}
     </div></div>`;
+
+  if (p.status === "hired" && isClient) {
+    h += '<div class="panel" style="margin-top:12px"><h3>Safe arrival verification</h3>' +
+      '<p class="note">When the fundi arrives, scan the QR code shown in their Kazi Safi app. Check that the photo and name match the person standing in front of you before revealing the PIN.</p>' +
+      '<button class="btn btn-green" data-act="scanVisitQr" data-pid="' + p.id + '">Scan fundi QR code</button>' + visitLog + '</div>';
+  } else if (p.status === "hired" && isFundi) {
+    h += '<div class="panel" style="margin-top:12px"><h3>Safe visit check-in</h3>' +
+      '<p class="note">Generate a fresh QR pass when you arrive. The client scans it and shares a one-time PIN. Enter that PIN here to record the visit.</p>' +
+      '<div class="actions"><button class="btn btn-green" data-act="issueVisitPass" data-pid="' + p.id + '">Show my visit QR</button>' +
+      '<button class="btn btn-ghost" data-act="enterVisitPin" data-pid="' + p.id + '">Enter client PIN</button></div>' + visitLog + '</div>';
+  }
 
   if (p.status === "open" && isClient) {
     h += `<h3 style="margin:18px 0 8px">Quotes from fundis (${bids.length})</h3>` + (bids.length ? bids.map(b => `<div class="proj"><div class="top"><div class="av">${esc(initials(nm(names, b.fundi_id)))}</div><div><h3>${esc(nm(names, b.fundi_id))} &middot; ${ksh(b.price)}</h3>
@@ -517,6 +655,33 @@ VIEWS.project = async r => {
       <button class="btn btn-green btn-sm" data-act="acceptBid" data-bid="${b.id}" data-name="${esc(nm(names, b.fundi_id))}" data-price="${b.price}">Accept this quote</button></div></div>`).join("") : '<p class="empty">No quotes yet. Verified fundis can see your job on the Job board.</p>');
   }
   if (p.status === "open" && myBid && !isClient) h += `<div class="safe-bar" style="margin-top:12px">Your quote: <b>${ksh(myBid.price)}</b> (${esc(myBid.status)}). The client will pick a fundi.</div>`;
+
+  if (p.tracking_level === "large" && p.status !== "open" && p.status !== "cancelled") {
+    const lockedPlan = stages.some(s => ["in_progress","completed"].includes(s.status)) || ms.some(m => ["working","delivered","released"].includes(m.status));
+    h += '<section style="padding:18px 0"><h3>Detailed project progress</h3><p class="sub">The fundi proposes the construction stages. You review the plan, then follow progress photos and updates as each stage is completed.</p><div class="panel">';
+    if (!stages.length) h += '<p class="meta">The fundi has not proposed the project stages yet.</p>';
+    stages.forEach((stage, index) => {
+      const badgeClass = stage.status === "completed" ? "ok" : stage.status === "rejected" ? "bad" : "";
+      const badgeText = ({proposed:"Awaiting your review",approved:"Approved — waiting to start",in_progress:"In progress",completed:"Completed",rejected:"Changes requested"})[stage.status] || stage.status;
+      const priorDone = index === 0 || stages.slice(0,index).every(x => x.status === "completed");
+      const pics = stagePhotos.filter(x => x.stage_id === stage.id);
+      const events = stageActivity.filter(x => x.stage_id === stage.id);
+      let controls = "";
+      if (isClient && stage.status === "proposed") controls = '<button class="btn btn-green btn-sm" data-act="stageApprove" data-stage="'+stage.id+'">Approve stage</button><button class="btn btn-red btn-sm" data-act="stageReject" data-stage="'+stage.id+'">Request changes</button>';
+      if (isFundi && stage.status === "rejected") controls = '<button class="btn btn-ghost btn-sm" data-act="stageDelete" data-stage="'+stage.id+'">Remove rejected stage</button>';
+      if (isFundi && stage.status === "approved" && priorDone) controls = '<button class="btn btn-green btn-sm" data-act="stageStart" data-stage="'+stage.id+'">Start this stage</button>';
+      if (isFundi && stage.status === "in_progress") controls = '<label class="btn btn-ghost btn-sm" for="stage-photo-'+stage.id+'" style="margin:0;display:inline-block">Add progress photo</label><input type="file" id="stage-photo-'+stage.id+'" accept="image/*" hidden data-change="stagePhoto" data-pid="'+p.id+'" data-stage="'+stage.id+'"> <button class="btn btn-green btn-sm" data-act="stageComplete" data-stage="'+stage.id+'">Mark stage complete</button>';
+      h += '<div class="mrow '+(stage.status === "completed" ? "done" : (stage.status === "in_progress" ? "now" : ""))+'" style="flex-direction:column;gap:7px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="dot"></span><div style="flex:1"><b>'+(index+1)+'. '+esc(stage.title)+'</b> <span class="badge '+badgeClass+'">'+badgeText+'</span>'+(stage.description ? '<p class="meta">'+esc(stage.description)+'</p>' : '')+'<p class="meta">'+(stage.started_at ? 'Started '+fmtT(stage.started_at) : '')+(stage.completed_at ? ' · Completed '+fmtT(stage.completed_at) : '')+'</p></div></div>';
+      if (pics.length) h += '<div class="pics">'+pics.map(x => stageSigned[x.path] ? '<img src="'+esc(stageSigned[x.path])+'" alt="Stage progress photo" data-act="bigpic" data-src="'+esc(stageSigned[x.path])+'" style="cursor:zoom-in">' : '').join('')+'</div>';
+      if (events.length) h += '<div class="meta">'+events.map(ev => esc(({proposed:"Proposed",approved:"Client approved",rejected:"Changes requested",started:"Work started",completed:"Stage completed",note:"Update"})[ev.action] || ev.action)+' · '+fmtT(ev.created_at)+(ev.note ? ' — '+esc(ev.note) : '')).join('<br>')+'</div>';
+      if (controls) h += '<div class="actions">'+controls+'</div>';
+      h += '</div>';
+    });
+    if (isFundi && p.status === "hired" && !lockedPlan) h += '<form data-form="stageAdd" data-pid="'+p.id+'" style="border-top:1px solid var(--line);padding-top:12px;margin-top:10px"><b>Propose a work stage</b><label>Stage name</label><input name="title" required minlength="2" maxlength="100" placeholder="e.g. Assemble bed frame"><label>What will happen in this stage?</label><textarea name="description" maxlength="500" placeholder="Describe the work the client should expect"></textarea><button class="btn btn-green btn-sm" type="submit">Add stage for client approval</button></form>';
+    if (isClient) h += '<p class="note">Approve or request changes to proposed stages. The fundi cannot start a stage until you approve it. Progress updates do not release payments.</p>';
+    if (isFundi && lockedPlan) h += '<p class="note">The approved work plan is locked once a stage starts. Discuss any major scope changes with the client in chat.</p>';
+    h += '</div></section>';
+  }
 
   if (ms.length) {
     const fee = settings.fee;
@@ -552,12 +717,31 @@ VIEWS.project = async r => {
       ${d.status === "open" && isAdmin ? `<div class="actions"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div>` : ""}</div>`;
   });
   if (p.status === "completed") {
-    if (rev) h += `<h3 style="margin:18px 0 8px">Review</h3><div class="rv"><span class="stars">${"&#9733;".repeat(rev.rating)}</span> ${esc(rev.body || "")}</div>`;
-    else if (isClient) h += `<h3 style="margin:18px 0 8px">Rate ${esc(nm(names, p.fundi_id))}</h3><div class="panel"><form data-form="review" data-pid="${p.id}">
-      <label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select>
-      <label>How was the work?</label><textarea name="body" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
+    if (isClient) {
+      if (rev) h += `<h3 style="margin:18px 0 8px">Your review of the fundi</h3><div class="rv"><span class="stars">${"&#9733;".repeat(rev.rating)}</span> ${esc(rev.body || "")}</div>`;
+      else h += `<h3 style="margin:18px 0 8px">Rate ${esc(nm(names, p.fundi_id))}</h3><div class="panel"><form data-form="review" data-pid="${p.id}"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>How was the work?</label><textarea name="body" minlength="3" maxlength="1000" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
+    }
+    if (isFundi) {
+      if (clientRev) h += `<h3 style="margin:18px 0 8px">Your review of the client</h3><div class="rv"><span class="stars">${"&#9733;".repeat(clientRev.rating)}</span> ${esc(clientRev.body || "")}</div>`;
+      else h += `<h3 style="margin:18px 0 8px">Rate your client</h3><div class="panel"><form data-form="clientReview" data-pid="${p.id}"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>How was the client experience?</label><textarea name="body" minlength="3" maxlength="1000" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit client review</button></div></form></div>`;
+    }
+  }
+  h += '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3><p class="sub">A record of project updates and messages. Private chat content is not copied into this history.</p>' +
+    (activity.length ? '<div class="timeline">' + activity.map(ev => '<div class="mrow"><b>' + esc(ev.event_type.replace(/_/g, ' ')) + '</b><div class="meta">' + esc(ev.summary) + ' · ' + fmtT(ev.created_at) + '</div></div>').join('') + '</div>' : '<p class="meta">No activity recorded yet.</p>') + '</section>';
+
+  if (p.tracking_level === "large" && p.status === "hired") {
+    afterRender = () => { pollTimer = setInterval(() => refresh().catch(() => {}), 15000); };
   }
   return page(h);
+};
+
+/* ---------- notifications ---------- */
+VIEWS.notifications = async () => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  const rows = await db(sb.from("notifications").select("*").eq("user_id", me.id).order("created_at", { ascending: false }).limit(100));
+  return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
+    (rows.length ? rows.map(n => '<div class="proj" style="' + (n.read_at ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.created_at) + '</div><div class="actions">' + (n.project_id ? '<a class="btn btn-ghost btn-sm" href="#/project/' + n.project_id + '">Open project</a>' : '') + (!n.read_at ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n.id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join('') : '<p class="empty">You have no notifications yet.</p>'));
 };
 
 /* ---------- messages ---------- */
@@ -598,7 +782,7 @@ VIEWS.chat = async r => {
     pollTimer = setInterval(() => redraw().catch(() => {}), 6000);
     try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {}
   };
-  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${esc(nm(names, o))}</h2>
+  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${personChip(names, o, "")}</h2>
     <div class="safe-bar">Chats stay in Kazi Safi and are used if there is a dispute. Phone numbers are hidden. Please do not pay outside the app.</div>
     <div class="chatlog" id="chatLog">${bubbles(first)}</div>
     <form class="chatform" data-form="chat" data-to="${o}" data-pid="${pid}"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">${t("Send")}</button></form>`);
@@ -610,20 +794,43 @@ VIEWS.profile = async r => {
   if (!me) return noProfile();
   const priv = (await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {};
   let fundiBlock = "";
+  let identity = null;
   if (me.role === "fundi" && myFundi) {
-    const photos = await db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false }));
-    fundiBlock = `<h3 style="margin:18px 0 8px">Your work</h3>
-      <div class="label"></div><label>What do you make?</label><div class="checks" id="specs">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}" form="profForm" ${(myFundi.specialities || []).includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
+    const [photos, identityRows] = await Promise.all([
+      db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false })),
+      db(sb.from("fundi_identity_documents").select("legal_name,status,review_note,submitted_at,reviewed_at").eq("fundi_id", me.id).maybeSingle())
+    ]);
+    identity = identityRows || null;
+    const idStatus = identity ? identity.status : "not_submitted";
+    const idLabel = idStatus === "approved" ? "Identity documents approved" : idStatus === "rejected" ? "Identity documents need correction" : idStatus === "pending" ? "Identity documents awaiting review" : "Identity documents not submitted";
+    fundiBlock = `<section class="panel" style="margin:16px 0"><h3>Identity verification</h3>
+      <p><span class="badge ${idStatus === "approved" ? "ok" : idStatus === "rejected" ? "bad" : ""}">${idLabel}</span></p>
+      <p class="note">To protect clients and support accountability, fundis must submit their legal name, national ID number and clear images of both sides of their ID. Only authorised Kazi Safi administrators can access these records. They are never shown on your public profile.</p>
+      ${identity && identity.status === "approved" ? '<p class="note">Your ID documents have been approved. Your overall fundi verification also requires a profile photograph and reviewed work samples.</p>' : `<form data-form="identitySubmit">
+        <label>Full legal name (as printed on your ID)</label><input name="legal_name" required minlength="3" value="${esc(identity && identity.legal_name || me.full_name || "")}">
+        <label>National ID number</label><input name="id_number" required minlength="5" maxlength="30" autocomplete="off" placeholder="Enter your ID number">
+        <label>Front of national ID</label><input name="id_front" type="file" accept="image/*,application/pdf" required>
+        <label>Back of national ID</label><input name="id_back" type="file" accept="image/*,application/pdf" required>
+        <p class="note">Accepted: JPG, PNG, WebP or PDF. Maximum 5 MB per file. Submit only your own documents.</p>
+        <p class="note">Kazi Safi uses these details only for identity checks, account security and lawful incident handling. Access is restricted to authorised administrators; records are retained only as long as necessary under the applicable privacy policy and law.</p>
+        <label class="agree"><input type="checkbox" name="identity_consent" required><span>I confirm these are my own documents and consent to Kazi Safi processing them for identity verification, security and lawful accountability purposes.</span></label>
+        ${identity && identity.review_note ? `<p class="warnbox">Admin note: ${esc(identity.review_note)}</p>` : ""}
+        <button class="btn btn-green" type="submit">${identity ? "Resubmit identity documents" : "Submit identity documents"}</button>
+      </form>`}
+    </section>
+    <h3 style="margin:18px 0 8px">Your work</h3>
+      <label>What do you make?</label><div class="checks" id="specs">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}" form="profForm" ${(myFundi.specialities || []).includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
       <div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="${myFundi.years_experience || 0}"></div><div></div></div>
-      <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>`;
-    fundiBlock += `<h3 style="margin:18px 0 8px">Photos of your past work</h3>
-      <p class="note">Good photos win jobs. Add clear pictures of finished furniture.</p>
-      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Add photo</label><input type="file" id="pf" accept="image/*" hidden data-change="portfolioPhoto">
+      <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>
+      <h3 style="margin:18px 0 8px">Photos of your past work</h3>
+      <p class="note">Add clear pictures of furniture you have made or repaired. At least one work photo is required for verification.</p>
+      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Take or upload work photo</label><input type="file" id="pf" accept="image/*" capture="environment" hidden data-change="portfolioPhoto">
       <div class="pgrid" style="margin-top:10px">${photos.map(p => `<div><img src="${esc(pubUrl(p.path))}" alt="Past work" loading="lazy"><button class="btn btn-red btn-sm" style="width:100%;margin-top:4px" data-act="delPhoto" data-id="${p.id}" data-path="${esc(p.path)}">Delete</button></div>`).join("")}</div>`;
   }
-  const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Contact Kazi Safi.</div>' : '<div class="badge">Verification pending: Kazi Safi will check your ID and work.</div>') : "";
+  const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Review the identity section and contact Kazi Safi.</div>' : '<div class="badge">Verification pending: complete identity verification, profile photo and work portfolio checks.</div>') : "";
   return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
-    <div class="panel" style="margin-top:12px"><form id="profForm" data-form="profile">
+    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge ${me.avatar_path ? "ok" : "bad"}">${me.avatar_path ? "Photo saved" : "Required"}</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
+    <form id="profForm" data-form="profile">
       <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
       <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
       <div><label>${t("Phone number")}</label><input name="phone" inputmode="tel" value="${esc(priv.phone || "")}"></div></div>
@@ -638,15 +845,27 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
-  const [fundis, disputes, delivered, ledger] = await Promise.all([
+  const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
     db(sb.from("milestones").select("*").eq("status", "delivered")),
-    db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300))
+    db(sb.from("milestones").select("*").in("status", ["secured", "working", "delivered", "disputed"]).order("updated_at", { ascending: false })),
+    db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300)),
+    db(sb.from("safety_reports").select("*").in("status", ["open", "reviewing"]).order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("admin_audit_logs").select("*").order("created_at", { ascending: false }).limit(100))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
+  const identityRows = fundis.length ? await db(sb.from("fundi_identity_documents").select("*").in("fundi_id", fundis.map(f => f.id))) : [];
+  const identityLinks = {};
+  for (const doc of identityRows) {
+    const [front, back] = await Promise.all([
+      sb.storage.from("identity-documents").createSignedUrl(doc.front_path, 300),
+      sb.storage.from("identity-documents").createSignedUrl(doc.back_path, 300)
+    ]);
+    identityLinks[doc.fundi_id] = { front: front.data && front.data.signedUrl, back: back.data && back.data.signedUrl };
+  }
   const overdue = delivered.filter(m => Date.now() - new Date(m.updated_at).getTime() > 3 * 864e5);
-  const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id)])];
+  const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id), ...heldMilestones.map(m => m.project_id)])];
   const projs = pids.length ? await db(sb.from("projects").select("*").in("id", pids)) : [];
   const dms = disputes.length ? await db(sb.from("milestones").select("*").in("id", disputes.map(d => d.milestone_id))) : [];
   const names = await namesFor([...projs.map(p => p.client_id), ...projs.map(p => p.fundi_id), ...ledger.map(l => l.fundi_id)]);
@@ -658,10 +877,19 @@ VIEWS.admin = async () => {
   const due = ledger.filter(l => l.type === "release_out" && l.payout_status === "pending");
 
   let h = `<h2>${t("Admin")}</h2><div class="stats">
-    <div class="stat"><b>${ksh(held)}</b><span>Money being held</span></div><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
-    <div class="stat"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send</span></div><div class="stat"><b>${disputes.length}</b><span>Open disputes</span></div></div>`;
+    <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Money being held · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
+    <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<h3 style="margin:16px 0 8px">Open disputes</h3>`;
+  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
+  if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
+  for (const report of safetyReports) {
+    const reportNames = await namesFor([report.reporter_id, report.reported_user_id]);
+    h += `<div class="disp"><b>${esc(report.category.replace(/_/g, " "))}</b><div class="meta">Reported account: ${esc(nm(reportNames, report.reported_user_id))} · Submitted by: ${esc(nm(reportNames, report.reporter_id))} · ${fmtT(report.created_at)}</div><p style="margin:8px 0">${esc(report.details)}</p>${report.project_id ? `<a href="#/project/${report.project_id}">Open related project</a>` : ""}<div class="actions" style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="reviewing">Mark reviewing</button><button class="btn btn-green btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="resolved">Resolve</button><button class="btn btn-red btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="dismissed">Dismiss</button></div></div>`;
+  }
+  h += `</section>`;
+  h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Money being held — project payments</h3>`;
+  h += heldMilestones.length ? heldMilestones.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)} <span class="badge">${esc(m.status)}</span><div class="meta">${p.id ? `<a href="#/project/${p.id}">Open project</a> · ` : ""}${fmtT(m.updated_at)}</div></div>`; }).join("") : '<p class="empty">No project payments are currently held.</p>';
+  h += `</section><section id="admin-disputes"><h3 style="margin:16px 0 8px">Open disputes</h3>`;
   if (!disputes.length) h += '<p class="empty">No open disputes.</p>';
   for (const d of disputes) {
     const p = projs.find(x => x.id === d.project_id) || {}, m = dms.find(x => x.id === d.milestone_id) || {};
@@ -673,30 +901,120 @@ VIEWS.admin = async () => {
       <div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div></div>`;
   }
 
-  h += `<h3 style="margin:16px 0 8px">Delivered, client silent for over 3 days</h3>`;
+  h += `</section><h3 style="margin:16px 0 8px">Delivered, client silent for over 3 days</h3>`;
   h += overdue.length ? overdue.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)}
       <div class="meta">Delivered ${fmtT(m.updated_at)} &middot; Client: ${esc(nm(names, p.client_id))}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="adminRelease" data-ms="${m.id}">Release to fundi</button></div></div>`; }).join("") : '<p class="empty">Nothing waiting.</p>';
 
-  h += `<h3 style="margin:16px 0 8px">Payouts to send to fundis</h3>`;
+  h += `<section id="admin-payouts"><h3 style="margin:16px 0 8px">Payouts to send to fundis</h3>`;
   h += due.length ? `<p class="note">Send each amount to the fundi's M-Pesa number, then tap Mark as paid.</p>` + due.map(l => { const pv = priv.find(x => x.id === l.fundi_id) || {}; return `<div class="proj"><b>${esc(nm(names, l.fundi_id))}</b> &middot; send <b>${ksh(l.net)}</b> to ${esc(pv.mpesa_number || pv.phone || "no number")}
       <div class="meta">Gross ${ksh(l.gross)}, fee ${ksh(l.fee)} &middot; ${fmtT(l.created_at)}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="markPaid" data-l="${l.id}">Mark as paid</button></div></div>`; }).join("") : '<p class="empty">No payouts waiting.</p>';
 
-  h += `<h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
-  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; return `<div class="proj"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
+  h += `</section><h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
+  h += fundis.length ? fundis.map(f => {
+    const pv = priv.find(x => x.id === f.id) || {};
+    const canVerify = !!f.avatar && f.photos.length > 0 && identityRows.some(x => x.fundi_id === f.id && x.status === "approved");
+    const doc = identityRows.find(x => x.fundi_id === f.id), links = identityLinks[f.id] || {};
+    const identityMarkup = doc
+      ? '<div class="panel" style="margin-top:10px"><b>Private identity verification</b><div class="meta">Legal name: ' + esc(doc.legal_name) + ' · ID number: ' + esc(doc.id_number) + ' · Status: ' + esc(doc.status) + '</div><div style="margin-top:6px">' + (links.front ? '<a href="' + esc(links.front) + '" target="_blank" rel="noopener">View ID front</a>' : 'Front unavailable') + ' · ' + (links.back ? '<a href="' + esc(links.back) + '" target="_blank" rel="noopener">View ID back</a>' : 'Back unavailable') + '</div>' + (doc.review_note ? '<p class="note">Previous note: ' + esc(doc.review_note) + '</p>' : '') + (doc.status !== "approved" ? '<div class="actions"><button class="btn btn-green btn-sm" data-act="identityReview" data-fundi="' + f.id + '" data-decision="approved">Approve ID documents</button><button class="btn btn-red btn-sm" data-act="identityReview" data-fundi="' + f.id + '" data-decision="rejected">Reject / request correction</button></div>' : '<span class="badge ok">ID approved</span>') + '</div>'
+      : '<div class="warnbox">No national ID documents submitted yet.</div>';
+    return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
-      ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
-      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
+      ${identityMarkup}
+      ${(f.bio ? '<p class="meta" style="margin-top:6px">' + esc(f.bio) + '</p>' : '') + (f.photos.length ? '<div class="pics" style="margin-top:6px">' + f.photos.slice(0, 6).map(p => '<img src="' + esc(p.url) + '" alt="" data-act="bigpic" data-src="' + esc(p.url) + '">' ).join('') + '</div>' : '<p class="meta">No photos uploaded.</p>')}
+      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Approved ID documents, a profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
+  h += `<section id="admin-audit"><h3 style="margin:16px 0 8px">Sensitive admin action history</h3><p class="note">Records role changes, fundi verification decisions, identity review status, dispute outcomes and payout status changes. Identity numbers and ID images are never copied here.</p>`;
+  if (!auditLogs.length) h += '<p class="empty">No sensitive admin actions recorded yet.</p>';
+  else {
+    const actorNames = await namesFor(auditLogs.map(x => x.actor_id).filter(Boolean));
+    h += auditLogs.map(x => `<div class="rv"><b>${esc(x.action.replace(/_/g, " "))}</b><div class="meta">${esc(x.entity_type)} · ${esc(x.entity_id || "")} · ${esc(nm(actorNames, x.actor_id) || "System")} · ${fmtT(x.created_at)}</div><div class="meta">Before: ${esc(JSON.stringify(x.before_state || {}))} → After: ${esc(JSON.stringify(x.after_state || {}))}</div></div>`).join("");
+  }
+  h += `</section>`;
   return page(h);
 };
 
 /* ================= actions (buttons) ================= */
 const ACTS = {
+  adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
+  async updateSafetyReport(el) {
+    const note = prompt("Optional admin note (do not include ID numbers or passwords):") || "";
+    if (!confirm("Update this safety report to " + el.dataset.status + "?")) return;
+    await rpc("fn_admin_update_safety_report", { p_report: el.dataset.report, p_status: el.dataset.status, p_note: note });
+    toast("Safety report updated."); refresh();
+  },
+  async identityReview(el) {
+    const decision = el.dataset.decision;
+    const note = decision === "rejected" ? (prompt("What must the fundi correct?") || "") : "";
+    if (decision === "rejected" && !note.trim()) return;
+    if (!confirm(decision === "approved" ? "Confirm that the ID images and legal name match the original ID presented by this fundi?" : "Reject these identity documents and request corrections?")) return;
+    await rpc("fn_review_fundi_identity", { p_fundi: el.dataset.fundi, p_decision: decision, p_note: note });
+    toast(decision === "approved" ? "ID documents approved. Complete the remaining fundi checks before full verification." : "Identity documents rejected; fundi must resubmit.");
+    refresh();
+  },
   toggleLang() { lang = lang === "en" ? "sw" : "en"; lsSet("ks_lang", lang); refresh(); },
   toggleTheme() { theme = theme === "dark" ? "light" : "dark"; lsSet("ks_theme", theme); applyTheme(); },
   modalBackdrop(el, e) { if (e.target === el) closeModal(); },
   closeModal() { closeModal(); },
   reload() { render(); },
+  async issueVisitPass(el) {
+    const result = await rpc("fn_issue_visit_pass", { p_project: el.dataset.pid });
+    if (!window.QRCode || !window.QRCode.toCanvas) throw new Error("QR generator did not load. Refresh and try again.");
+    openModal('<h3>Your Kazi Safi visit QR</h3><p class="note">Show this code to the client. It expires in 10 minutes and can only be used once.</p><div style="text-align:center;padding:12px"><canvas id="visitQr"></canvas></div><p class="meta" style="text-align:center">Keep this QR inside the Kazi Safi app. Do not post or share it elsewhere.</p>');
+    await window.QRCode.toCanvas($("visitQr"), "KAZISAFI|1|" + el.dataset.pid + "|" + result.token, { width: 250, margin: 2 });
+  },
+  enterVisitPin(el) {
+    openModal('<h3>Confirm client visit PIN</h3><p class="note">Ask the client to read the six-digit PIN displayed in their Kazi Safi app.</p>' +
+      '<form data-form="visitPin" data-pid="' + el.dataset.pid + '"><label>Six-digit PIN</label><input name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="one-time-code">' +
+      '<div style="margin-top:12px"><button class="btn btn-green" type="submit">Verify visit</button></div></form>');
+  },
+  async scanVisitQr(el) {
+    if (!window.Html5Qrcode) throw new Error("QR scanner did not load. Refresh and try again.");
+    openModal('<h3>Scan fundi visit QR</h3><p class="note">Allow camera access. Scan the QR displayed by the assigned fundi.</p><div id="qrReader" style="width:100%;max-width:360px;margin:auto"></div><p class="meta">If the person or photo does not match your assigned fundi, do not reveal the PIN.</p>');
+    const scanner = new window.Html5Qrcode("qrReader");
+    window.__ksQrScanner = scanner;
+    let handled = false;
+    try {
+      await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 220, height: 220 } }, async decoded => {
+        if (handled) return;
+        handled = true;
+        try {
+          const parts = String(decoded).split("|");
+          if (parts.length !== 4 || parts[0] !== "KAZISAFI" || parts[1] !== "1" || parts[2] !== el.dataset.pid) throw new Error("This QR code does not belong to this Kazi Safi job.");
+          await scanner.stop(); await scanner.clear(); window.__ksQrScanner = null;
+          const result = await rpc("fn_scan_visit_qr", { p_project: el.dataset.pid, p_token: parts[3] });
+          window.__ksPendingVisitPin = result;
+          const photo = result.avatar_path ? '<img src="' + esc(avatarUrl(result.avatar_path)) + '" alt="Assigned fundi profile photo" style="width:92px;height:92px;border-radius:50%;object-fit:cover">' : "";
+          openModal('<h3>Check the fundi identity</h3><div style="text-align:center;padding:12px">' + photo + '<h3>' + esc(result.fundi_name || "Assigned fundi") + '</h3></div>' +
+            '<div class="warnbox">Before revealing the PIN, make sure the person physically present matches this verified profile photograph and name. If they do not match, stop the visit.</div>' +
+            '<button class="btn btn-green" data-act="revealVisitPin">The person matches — show PIN</button>' +
+            '<button class="btn btn-ghost" data-act="closeModal" style="margin-left:8px">Do not confirm</button>');
+        } catch (err) { window.__ksQrScanner = null; toast(niceErr(err)); closeModal(); }
+      });
+    } catch (err) {
+      window.__ksQrScanner = null;
+      closeModal();
+      throw new Error("Camera could not start. Check browser camera permission and try again. " + niceErr(err));
+    }
+  },
+  revealVisitPin() {
+    const data = window.__ksPendingVisitPin;
+    if (!data || !data.pin) throw new Error("This PIN is no longer available. Scan a fresh QR code.");
+    window.__ksPendingVisitPin = null;
+    openModal('<h3>Show this one-time PIN to the fundi</h3><div style="font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;padding:20px 4px">' + esc(data.pin) + '</div>' +
+      '<p class="note">The PIN expires in 5 minutes and can be used once. The fundi must enter it in their own Kazi Safi account.</p><button class="btn btn-ghost" data-act="closeModal">Close</button>');
+  },
+  openSafetyReport(el) {
+    if (!session || !me) throw new Error("Please log in to report an account.");
+    openModal('<h3>Report a safety concern</h3><p class="note">For safety, impersonation, harassment or suspected fraud. For a payment milestone issue, use Raise dispute instead.</p>' +
+      '<form data-form="safetyReport" data-user="' + esc(el.dataset.user) + '" data-project="' + esc(el.dataset.project || "") + '">' +
+      '<label>Reason</label><select name="category" required><option value="identity_concern">Identity or impersonation concern</option><option value="unsafe_behaviour">Unsafe behaviour</option><option value="harassment">Harassment or threats</option><option value="fraud_or_payment">Suspected fraud or off-platform payment</option><option value="work_quality">Serious work-quality concern</option><option value="other">Other</option></select>' +
+      '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
+      '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
+  },
+  async markNotification(el) {
+    await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
+    refresh();
+  },
   bigpic(el) { openModal(`<img src="${esc(el.dataset.src)}" alt="Photo" style="width:100%;border-radius:12px;margin-top:8px">`); },
   signupTab(el) {
     document.querySelectorAll('[data-act="signupTab"]').forEach(b => b.classList.toggle("on", b === el));
@@ -713,7 +1031,7 @@ const ACTS = {
       <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Send quote")}</button></div></form>`);
   },
   acceptBid(el) {
-    if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? Other quotes will be declined.")) return;
+    if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
   },
   cancelProject(el) {
@@ -751,7 +1069,25 @@ const ACTS = {
   markPaid(el) { return rpc("fn_mark_paid", { p_ledger: el.dataset.l }).then(() => { toast("Marked as paid."); refresh(); }); },
   adminStatus(el) {
     const s = el.dataset.s, ok = s === "verified";
+    if (ok && !confirm("Have you personally checked this fundi's original government ID and reviewed at least one genuine work photo? Only confirm if both checks are complete.")) return;
     return rpc("fn_set_fundi_status", { p_fundi: el.dataset.fundi, p_status: s, p_id_checked: ok, p_work_reviewed: ok }).then(() => { toast("Updated."); refresh(); });
+  },
+  stageApprove(el) {
+    return rpc("fn_review_project_stage", { p_stage: el.dataset.stage, p_approve: true, p_note: null }).then(() => { toast("Stage approved."); refresh(); });
+  },
+  stageReject(el) {
+    if (!confirm("Request changes to this proposed stage? The fundi will need to remove and propose it again.")) return;
+    return rpc("fn_review_project_stage", { p_stage: el.dataset.stage, p_approve: false, p_note: "Please revise this stage and submit it again." }).then(() => { toast("Changes requested."); refresh(); });
+  },
+  stageDelete(el) {
+    if (!confirm("Remove this rejected stage?")) return;
+    return rpc("fn_delete_rejected_project_stage", { p_stage: el.dataset.stage }).then(() => { toast("Rejected stage removed."); refresh(); });
+  },
+  stageStart(el) {
+    openModal('<h3>Start this stage?</h3><p class="note">This will mark the approved stage as in progress. Add a short note if useful.</p><form data-form="stageUpdate" data-stage="'+el.dataset.stage+'" data-status="in_progress"><label>Progress note (optional)</label><textarea name="note" placeholder="e.g. Cutting and assembling the bed frame"></textarea><button class="btn btn-green" type="submit">Start stage</button></form>');
+  },
+  stageComplete(el) {
+    openModal('<h3>Complete this stage</h3><p class="note">At least one progress photo is required before a stage can be completed.</p><form data-form="stageUpdate" data-stage="'+el.dataset.stage+'" data-status="completed"><label>Completion note (optional)</label><textarea name="note" placeholder="e.g. Frame assembled and joints checked"></textarea><button class="btn btn-green" type="submit">Confirm stage completion</button></form>');
   },
   async delPhoto(el) {
     if (!confirm("Delete this photo?")) return;
@@ -784,6 +1120,29 @@ const FORMS = {
     if (error) throw error;
     toast("Password updated."); location.hash = "#/";
   },
+  async identitySubmit(f) {
+    const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
+    if (d.get("identity_consent") !== "on") throw new Error("Please confirm the identity-document privacy notice.");
+    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
+    for (const file of [front, back]) {
+      if (file.size > 5 * 1024 * 1024) throw new Error("Each ID file must be 5 MB or smaller.");
+      if (!["image/jpeg","image/png","image/webp","application/pdf"].includes(file.type)) throw new Error("Use JPG, PNG, WebP or PDF files only.");
+    }
+    toast("Uploading your private identity documents...");
+    const base = me.id + "/identity-" + Date.now();
+    const frontPath = base + "-front";
+    const backPath = base + "-back";
+    await upload("identity-documents", frontPath, front, front.type);
+    await upload("identity-documents", backPath, back, back.type);
+    await rpc("fn_submit_fundi_identity", {
+      p_legal_name: String(d.get("legal_name")).trim(),
+      p_id_number: String(d.get("id_number")).trim(),
+      p_front_path: frontPath,
+      p_back_path: backPath
+    });
+    toast("Identity documents submitted privately for admin review.");
+    refresh();
+  },
   async signup(f) {
     const d = new FormData(f), role = d.get("role") === "fundi" ? "fundi" : "client";
     const phone = normPhone(d.get("phone"));
@@ -796,15 +1155,18 @@ const FORMS = {
     if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
     const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta, emailRedirectTo: window.location.origin + "/" } });
     if (error) throw error;
-    if (data.session) { setTimeout(() => { location.hash = role === "fundi" ? "#/profile" : "#/post"; }, 0); toast(role === "fundi" ? "Welcome! Now add photos of your work." : "Welcome to Kazi Safi!"); }
+    if (data.session) { setTimeout(() => { location.hash = "#/profile"; }, 0); toast("Welcome to Kazi Safi! Add your required profile photograph to continue."); }
     else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
   },
   async post(f) {
+    if (!me || me.role !== "client") throw new Error("Only client accounts can post a project.");
+    if (!me.avatar_path) throw new Error("Please upload your client profile photograph in My Profile before posting a project.");
     const d = new FormData(f);
     const id = await rpc("fn_create_project", {
       p_title: String(d.get("title")).trim(), p_category: d.get("category"), p_area: String(d.get("area")).trim(), p_budget: parseInt(d.get("budget"), 10),
       p_deadline: d.get("deadline") || null, p_details: String(d.get("details") || "").trim(), p_fundi_id: d.get("fundi") || null
     });
+    await rpc("fn_set_project_tracking_level", { p_project: id, p_level: d.get("tracking_level") || "standard" });
     toast("Job posted."); location.hash = "#/project/" + id;
   },
   async quote(f) {
@@ -812,15 +1174,41 @@ const FORMS = {
     await rpc("fn_submit_bid", { p_project: f.dataset.pid, p_price: parseInt(d.get("price"), 10), p_message: String(d.get("message")).trim() });
     closeModal(); toast("Quote sent."); refresh();
   },
+  async stageAdd(f) {
+    const d = new FormData(f);
+    await rpc("fn_add_project_stage", { p_project: f.dataset.pid, p_title: String(d.get("title")).trim(), p_description: String(d.get("description") || "").trim() });
+    toast("Stage proposed. The client can now review it."); refresh();
+  },
+  async stageUpdate(f) {
+    const d = new FormData(f);
+    await rpc("fn_update_project_stage", { p_stage: f.dataset.stage, p_status: f.dataset.status, p_note: String(d.get("note") || "").trim() });
+    closeModal(); toast(d.get("note") ? "Progress update saved." : "Stage updated."); refresh();
+  },
   async dispute(f) {
     const d = new FormData(f);
     await rpc("fn_raise_dispute", { p_milestone: f.dataset.ms, p_reason: String(d.get("reason")).trim() });
     closeModal(); toast("Dispute opened. Kazi Safi will review it."); refresh();
   },
+  async safetyReport(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_safety_report", { p_reported_user: f.dataset.user, p_project: f.dataset.project || null, p_category: d.get("category"), p_details: String(d.get("details") || "").trim() });
+    closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh();
+  },
   async review(f) {
     const d = new FormData(f);
     await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
     toast("Thank you for your review."); refresh();
+  },
+  async clientReview(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_client_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
+    toast("Thank you for sharing your client experience."); refresh();
+  },
+  async visitPin(f) {
+    const d = new FormData(f);
+    const result = await rpc("fn_confirm_visit_pin", { p_project: f.dataset.pid, p_pin: String(d.get("pin") || "").trim() });
+    if (!result.ok) { toast(result.message || "Visit PIN could not be verified."); return; }
+    closeModal(); toast("Visit verified and recorded. You can now start the secured work."); refresh();
   },
   async chat(f) {
     const d = new FormData(f), body = String(d.get("body")).trim();
@@ -834,6 +1222,7 @@ const FORMS = {
   },
   async profile(f) {
     const d = new FormData(f);
+    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
     await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
@@ -861,8 +1250,33 @@ const CHANGES = {
     await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
     toast("Photo added."); refresh();
   },
+  async stagePhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+    toast("Uploading stage progress photo...");
+    const blob = await compress(file);
+    const path = el.dataset.pid + "/stages/" + el.dataset.stage + "-" + Date.now() + ".jpg";
+    await upload("progress", path, blob);
+    await db(sb.from("stage_photos").insert({ project_id: el.dataset.pid, stage_id: el.dataset.stage, path, uploaded_by: me.id }));
+    toast("Stage photo added."); refresh();
+  },
+  async avatarPhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+    toast("Preparing profile photograph...");
+    const blob = await compress(file, 900, 0.82);
+    const path = me.id + "/profile-" + Date.now() + ".jpg";
+    await upload("avatars", path, blob);
+    const oldPath = me.avatar_path;
+    await db(sb.from("profiles").update({ avatar_path: path }).eq("id", me.id));
+    me.avatar_path = path;
+    if (oldPath) await sb.storage.from("avatars").remove([oldPath]);
+    toast("Profile photograph saved."); refresh();
+  },
   async portfolioPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
+    if (me.role !== "fundi") throw new Error("Only fundis can upload portfolio photos.");
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
     toast("Uploading photo...");
     const blob = await compress(file);
     const path = me.id + "/" + Date.now() + ".jpg";
