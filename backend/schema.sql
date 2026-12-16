@@ -543,6 +543,7 @@ alter publication supabase_realtime add table public.messages;
 -- ---------- Supabase Data API permissions ----------
 -- New Supabase projects may not expose public tables automatically.
 -- Grants control API access; RLS policies above still control which rows users see.
+revoke all privileges on all tables in schema public from anon, authenticated, public;
 grant usage on schema public to anon, authenticated;
 grant select on public.app_settings, public.profiles, public.fundi_profiles,
   public.fundi_photos, public.fundi_ratings, public.reviews to anon;
