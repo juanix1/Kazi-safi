@@ -291,55 +291,55 @@ VIEWS.home = async () => {
   const isFundi = me && me.role === "fundi";
   const c1 = !session ? "#/signup?as=client" : isFundi ? "#/jobs" : "#/post";
   const c1t = isFundi ? t("Find jobs") : t("Post your project");
-  const steps = [["Agree", "Chat in the app and agree the price and what will be delivered."], ["Pay safely", "The client pays into Kazi Safi. The fundi sees 'Funds secured' and starts."],
-    ["Work and photos", "The fundi posts progress photos at every milestone."], ["Client verifies", "Happy? Approve it. Not happy? Raise a dispute."], ["Money released", "The fundi is paid. Kazi safi!"]];
+  const steps = [["Post a job", "Describe the furniture work, location, budget and expected timing."],
+    ["Compare quotes", "Review verified fundi profiles, work samples and prices."],
+    ["Agree the details", "Use in-app messages to document measurements, materials, finish and delivery expectations."],
+    ["Track progress", "For eligible projects, follow agreed work stages, notes and progress photos."],
+    ["Review the work", "Share feedback after a project is completed. Report safety concerns when needed."]];
   return `<div class="hero"><div class="wrap">
       <h1>Kazi safi, <em>pesa salama.</em></h1>
-      <p>${t("Hire a skilled furniture fundi without the stress. Chat, pay and approve right here. The money is only released when you say the job is good.")}</p>
+      <p>Find skilled furniture fundis, compare quotes and keep project discussions organised. Kazi Safi is currently in beta; in-app payments and escrow are not available.</p>
       <a class="btn btn-gold" href="${c1}">${c1t}</a>
       <a class="btn btn-line" href="#/fundis">${t("Find a fundi")}</a></div></div>
-    <section><div class="wrap"><h2>${t("How Kazi Safi protects you")}</h2><p class="sub">${t("Both sides are covered. No more chasing deposits or arguing about finished work.")}</p>
-      <div class="steps">${steps.map((s, i) => `<div class="step"><b class="n">${i + 1}</b><h3>${t(s[0])}</h3><p>${t(s[1])}</p></div>`).join("")}</div>
-      <p class="note">Every payment is split into 3 milestones (30% / 40% / 30%). All chats stay inside Kazi Safi, so if there is a disagreement we can see what was agreed.</p></div></section>
+    <section><div class="wrap"><h2>How Kazi Safi works</h2><p class="sub">Discover fundis, compare their work and keep project updates in one place.</p>
+      <div class="steps">${steps.map((x,i)=>`<div class="step"><b class="n">${i+1}</b><h3>${esc(x[0])}</h3><p>${esc(x[1])}</p></div>`).join("")}</div>
+      <div class="warnbox" style="margin-top:16px"><b>Beta notice:</b> Payments are disabled. Kazi Safi does not currently collect, hold, refund or pay out money. Do not send money based on a payment screen or claim on this site.</div></div></section>
     ${session ? "" : `<section style="background:var(--bg2)"><div class="wrap"><h2>Are you a carpenter or fundi?</h2>
-      <p class="sub">Get real jobs from clients, build your reputation with reviews, and get paid safely. No more chasing customers for your money.</p>
+      <p class="sub">Create a profile, add examples of your work and respond to client quote requests. Payments are not yet available on the platform.</p>
       <a class="btn btn-green" href="#/signup?as=fundi">${t("I'm a fundi")}</a></div></section>`}`;
 };
 
-VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="sub">Simple rules that keep clients and fundis safe. By using Kazi Safi you agree to them.</p>
-  ${lang === "sw" ? '<div class="safe-bar">Muhtasari: pesa iliyolipwa nje ya app haijalindwa na Kazi Safi haiwajibiki nayo. Lipa na ongea ndani ya app tu.</div>' : ""}
-  <div class="panel rules"><div class="warnbox"><b>Important:</b> Any money paid outside Kazi Safi (cash, direct M-Pesa, bank transfer or any other way) is <b>not protected</b>. Kazi Safi is not accountable for it and cannot help you recover it.</div>
-  <ol>
-    <li><b>Pay only inside the app.</b> Every payment must go through Kazi Safi. If a client or fundi asks you to pay or be paid outside, say no and report them.</li>
-    <li><b>Keep all conversations in the app.</b> Chats outside Kazi Safi (calls, WhatsApp, SMS) cannot be used as evidence in a dispute. Phone numbers typed in chat are hidden.</li>
-    <li><b>3 payment milestones.</b> 30% to start, 40% for production and 30% on delivery. Each milestone is held safely and released only after the client approves it.</li>
-    <li><b>Agree the details first.</b> Price, size, wood type, finish and deadline must be agreed in the chat before the client pays. What is not written in the chat cannot be enforced.</li>
-    <li><b>Photos are required.</b> A fundi must upload at least one progress photo before marking a milestone as delivered.</li>
-    <li><b>Clients must respond quickly.</b> After a milestone is delivered the client has 3 days to approve or raise a dispute. If the client does not respond, Kazi Safi reviews the job and may release the money to the fundi.</li>
-    <li><b>Disputes.</b> Raise a dispute while the milestone is waiting for your approval. Kazi Safi reviews the chat and the photos and decides to release the money to the fundi or refund the client. The money stays held until then. The decision on the app is final.</li>
-    <li><b>Cancellations.</b> Before any money is paid, the client can cancel a project. After money is paid, use the dispute process.</li>
-    <li><b>Fees.</b> Kazi Safi keeps a service fee (currently ${settings.fee}%) from each payment released to the fundi. The client pays only the agreed price.</li>
-    <li><b>Verification.</b> The "Verified" badge means the fundi's ID was checked and past work was reviewed. It is not a guarantee of quality. Always check photos and reviews.</li>
-    <li><b>Be honest.</b> Fake photos, fake reviews, fake payments or abusive behaviour lead to suspension and removal from Kazi Safi.</li>
-    <li><b>Reviews.</b> Only the client of a completed, fully paid project can leave a review.</li>
-    <li><b>Privacy.</b> We only keep the information needed to run the service and do not sell your data. Phone and M-Pesa numbers are private.</li>
-    <li><b>Changes.</b> Kazi Safi may update these rules. Projects already started follow the rules they started under.</li>
-  </ol><p class="note">These rules should be reviewed by a Kenyan lawyer before the service handles real money.</p></div>`);
+VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="sub">Beta platform rules. These are operational terms and must receive Kenyan legal review before commercial launch.</p>
+  <div class="panel rules">
+    <div class="warnbox"><b>Payments are disabled.</b> Kazi Safi does not currently process M-Pesa, hold customer funds, operate escrow, issue refunds or send fundi payouts. Do not send money through or because of this website.</div>
+    <ol>
+      <li><b>Account accuracy.</b> Use your own account and provide accurate profile information. Public signup cannot grant admin privileges.</li>
+      <li><b>Fundi verification.</b> A verified badge means Kazi Safi reviewed submitted identity documents and work samples. It is not a guarantee of character, safety, skill or future conduct.</li>
+      <li><b>Keep agreements clear.</b> Use project messages to record scope, measurements, materials, price and expected dates. Kazi Safi's message history is not a substitute for a signed contract.</li>
+      <li><b>Project tracking.</b> Progress stages and photos record work updates; they are not GPS tracking, independent inspection or proof of quality.</li>
+      <li><b>Safety and reporting.</b> Stop an unsafe interaction, preserve relevant evidence and submit a report. For immediate danger contact emergency services or the police. Reporting does not guarantee a particular outcome.</li>
+      <li><b>Privacy.</b> Identity documents are restricted to the submitting fundi and authorised administrators. We must publish a reviewed privacy notice and retention/deletion process before collecting identity documents at scale.</li>
+      <li><b>Reviews.</b> Reviews are limited to participants in completed projects. Do not submit fake, threatening, discriminatory or private personal information.</li>
+      <li><b>Prohibited conduct.</b> Impersonation, harassment, fraud, fake work samples, fake reviews, threats and attempts to misuse identity documents may result in account restrictions.</li>
+      <li><b>Beta limitations.</b> Kazi Safi is currently a discovery, quote and project-communication beta. Do not treat the platform as a payment intermediary, insurer, security provider or legal adviser.</li>
+    </ol>
+    <p class="note">These rules are a working draft, not legal advice. A Kenyan lawyer and a data-protection professional must review the final terms and privacy notice before the platform handles real payments or identity checks at scale.</p>
+  </div>`);
 
 VIEWS.help = async () => page(`<h2>Help Centre</h2><p class="sub">Practical guidance for using Kazi Safi safely.</p>
-  <div class="panel rules"><h3>Before hiring or accepting a job</h3><ol>
-    <li>Check the fundi profile photo, verified badge, work samples and reviews.</li>
-    <li>Agree measurements, materials, finish, price and delivery date in Kazi Safi chat.</li>
-    <li>For a home visit, compare the arriving person with the assigned profile photo. Use the in-app QR/PIN check-in. Do not reveal the PIN if anything does not match.</li>
-    <li>Keep conversations and payment records in the app. Never send deposits to a personal number.</li>
-  </ol><h3 style="margin-top:16px">Project progress and payments</h3><ol>
-    <li>Large projects can show work stages such as frame, sanding, painting and finishing. Stage updates are not GPS tracking.</li>
-    <li>Review photos before approving a payment milestone. If delivered work is not as agreed, raise a dispute from that milestone.</li>
-    <li>Cancel only when no milestone payment has been made. If money is already involved, use the dispute process.</li>
-  </ol><h3 style="margin-top:16px">Safety concerns</h3><p>If someone threatens you, impersonates another person, requests off-platform payment or behaves unsafely, stop the interaction, keep evidence and report the account from its profile or project page. For immediate danger, move to a safe place and contact local emergency services or the police. Kazi Safi is not an emergency response service.</p>
-  <div class="warnbox"><b>Payments are temporarily unavailable.</b> Kazi Safi has disabled test payments. Real M-Pesa collection, verified callbacks, refunds and payouts must be connected and tested before customers can pay or fundis can begin paid work. Do not send money based on this website.</div>
-  <p>Fundi identity documents are private and intended only for the fundi and authorised administrators. A verified badge means identity documents were reviewed; it is not a guarantee of safety, character or workmanship. Privacy, access and retention practices need review against Kenya’s Data Protection Act before public launch.</p>
-  <p class="note">For full platform rules, see <a href="#/rules">Rules and regulations</a>. This guidance is not legal advice.</p></div>`);
+  <div class="panel rules"><h3>Finding and choosing a fundi</h3><ol>
+    <li>Review the fundi profile photo, verified badge, work samples and available reviews.</li>
+    <li>Compare quotes and agree measurements, materials, finish, price and delivery expectations in writing.</li>
+    <li>For a home visit, compare the arriving person with the assigned profile photo and use the in-app QR/PIN check-in. Do not share the PIN if anything does not match.</li>
+  </ol><h3 style="margin-top:16px">Project updates</h3><ol>
+    <li>Large projects can show stages such as frame assembly, sanding, painting and finishing.</li>
+    <li>Stage updates and photos are records shared by project participants; they are not GPS tracking or independent verification.</li>
+    <li>Use the project chat to record changes to scope and expected dates.</li>
+  </ol><h3 style="margin-top:16px">Safety concerns</h3><p>If someone threatens you, impersonates another person, requests money off-platform or behaves unsafely, stop the interaction, keep evidence and report the account from its profile or project page. For immediate danger, move to a safe place and contact local emergency services or the police. Kazi Safi is not an emergency response service.</p>
+  <div class="warnbox"><b>Payments are disabled.</b> Kazi Safi does not currently receive real M-Pesa payments, hold funds, process refunds or send payouts. Do not transfer money based on this website. Paid work cannot proceed through a protected in-app payment flow yet.</div>
+  <p>Fundi identity documents are private and intended only for the fundi and authorised administrators. A verified badge is not a guarantee of safety, character or workmanship.</p>
+  <p class="note">See <a href="#/rules">Rules and regulations</a>. This guidance is not legal advice.</p></div>`);
+ 
 /* ---------- auth ---------- */
 VIEWS.login = async r => {
   if (session) { location.hash = "#/"; return ""; }
