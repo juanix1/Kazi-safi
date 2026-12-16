@@ -215,6 +215,24 @@ function personChip(map, id, label) {
   return `<span style="display:inline-flex;align-items:center;margin-right:10px">${pic}${label}: ${esc(name)}</span>`;
 }
 
+/* Approximate service-area centres for map pins; never use a fundi's home address. */
+const AREA_POINTS = {
+  "kahawawendani": [-1.184, 36.906], "kahawa": [-1.181, 36.906],
+  "ruiru": [-1.145, 36.957], "juja": [-1.101, 37.014], "thika": [-1.039, 37.069],
+  "thikaroad": [-1.230, 36.880], "githurai": [-1.206, 36.907], "kasarani": [-1.221, 36.897],
+  "ruaka": [-1.204, 36.778], "kikuyu": [-1.245, 36.666], "westlands": [-1.267, 36.805],
+  "karen": [-1.319, 36.707], "langata": [-1.337, 36.758], "rongai": [-1.396, 36.746],
+  "embakasi": [-1.323, 36.900], "kitengela": [-1.470, 36.960], "syokimau": [-1.360, 36.930],
+  "ngongroad": [-1.300, 36.780], "kilimani": [-1.290, 36.785], "lavington": [-1.280, 36.770],
+  "kileleshwa": [-1.270, 36.780], "eastlands": [-1.290, 36.880], "mombasaroad": [-1.330, 36.880],
+  "limururoad": [-1.250, 36.800]
+};
+function fundiAreaPoint(area) {
+  const key = String(area || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const hit = Object.entries(AREA_POINTS).find(([k]) => key === k || key.includes(k));
+  return hit ? hit[1] : null;
+}
+
 /* ================= small UI pieces ================= */
 function fundiCard(f) {
   const rate = f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews})` : '<span class="meta">New</span>';
@@ -358,14 +376,42 @@ VIEWS.signup = async r => {
 /* ---------- fundis ---------- */
 VIEWS.fundis = async () => {
   const list = await loadFundis(false);
-  let filter = "All";
+  let filter = "All", map = null, markerLayer = null;
   const draw = () => {
     const shown = list.filter(f => filter === "All" || f.specialities.includes(filter));
     $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No fundis in this category yet. Check back soon.</p>';
     $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+    if (map && markerLayer) {
+      markerLayer.clearLayers();
+      let count = 0;
+      shown.forEach(f => {
+        const point = fundiAreaPoint(f.area);
+        if (!point) return;
+        count++;
+        const popup = '<b>' + esc(f.name) + '</b><br>' + esc(f.area) +
+          '<br><a href="#/fundi/' + f.id + '">View verified profile</a>';
+        L.marker(point, { title: f.name }).bindPopup(popup).addTo(markerLayer);
+      });
+      $("mapCount").textContent = count + " mapped fundi" + (count === 1 ? "" : "s");
+      $("mapCount").textContent += count < shown.length ? " · Some service areas are not mapped yet" : "";
+    }
   };
-  afterRender = () => { $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } }; draw(); };
+  afterRender = () => {
+    $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } };
+    if (window.L && $("fundiMap")) {
+      map = L.map("fundiMap").setView([-1.22, 36.88], 10);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+      }).addTo(map);
+      markerLayer = L.layerGroup().addTo(map);
+      setTimeout(() => map.invalidateSize(), 100);
+    } else {
+      $("mapCount").textContent = "Map could not load. Please refresh while connected to the internet.";
+    }
+    draw();
+  };
   return page(`<h2>${t("Find a fundi you can trust")}</h2><p class="sub">Every fundi is checked by Kazi Safi before getting the Verified badge.</p>
+    <div class="map-panel"><b>Nearby verified fundis</b><p class="map-note">Pins show approximate service areas, not personal home addresses. Tap a pin to view the fundi's profile.</p><div id="fundiMap" role="application" aria-label="Map of verified fundis"></div><p class="map-note" id="mapCount" aria-live="polite">Loading map...</p></div>
     <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div>
     <div class="grid" id="fundiGrid"></div>`);
 };
