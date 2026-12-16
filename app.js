@@ -92,12 +92,12 @@ function noProfile() {
 
 function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
-  if (!session) { it.push(["#/rules", t("Rules")], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  if (!session) { it.push(["#/rules", t("Rules")], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
   it.push(["#/notifications", "Notifications"]);
   if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
-  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/logout", t("Log out")]);
+  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/help", "Help Centre"], ["#/logout", t("Log out")]);
   return it;
 }
 function updateChrome() {
@@ -326,6 +326,20 @@ VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="
     <li><b>Changes.</b> Kazi Safi may update these rules. Projects already started follow the rules they started under.</li>
   </ol><p class="note">These rules should be reviewed by a Kenyan lawyer before the service handles real money.</p></div>`);
 
+VIEWS.help = async () => page(`<h2>Help Centre</h2><p class="sub">Practical guidance for using Kazi Safi safely.</p>
+  <div class="panel rules"><h3>Before hiring or accepting a job</h3><ol>
+    <li>Check the fundi profile photo, verified badge, work samples and reviews.</li>
+    <li>Agree measurements, materials, finish, price and delivery date in Kazi Safi chat.</li>
+    <li>For a home visit, compare the arriving person with the assigned profile photo. Use the in-app QR/PIN check-in. Do not reveal the PIN if anything does not match.</li>
+    <li>Keep conversations and payment records in the app. Never send deposits to a personal number.</li>
+  </ol><h3 style="margin-top:16px">Project progress and payments</h3><ol>
+    <li>Large projects can show work stages such as frame, sanding, painting and finishing. Stage updates are not GPS tracking.</li>
+    <li>Review photos before approving a payment milestone. If delivered work is not as agreed, raise a dispute from that milestone.</li>
+    <li>Cancel only when no milestone payment has been made. If money is already involved, use the dispute process.</li>
+  </ol><h3 style="margin-top:16px">Safety concerns</h3><p>If someone threatens you, impersonates another person, requests off-platform payment or behaves unsafely, stop the interaction, keep evidence and report the account from its profile or project page. For immediate danger, move to a safe place and contact local emergency services or the police. Kazi Safi is not an emergency response service.</p>
+  <div class="warnbox"><b>Payments are currently in test mode.</b> The site records simulated payments only. It does not yet receive real M-Pesa payments, hold real funds or send real payouts. Do not transfer money based on a test-mode screen.</div>
+  <p>Fundi identity documents are private and intended only for the fundi and authorised administrators. A verified badge means identity documents were reviewed; it is not a guarantee of safety, character or workmanship. Privacy, access and retention practices need review against Kenya’s Data Protection Act before public launch.</p>
+  <p class="note">For full platform rules, see <a href="#/rules">Rules and regulations</a>. This guidance is not legal advice.</p></div>`);
 /* ---------- auth ---------- */
 VIEWS.login = async r => {
   if (session) { location.hash = "#/"; return ""; }
