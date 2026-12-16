@@ -741,6 +741,8 @@ VIEWS.profile = async r => {
         <label>Front of national ID</label><input name="id_front" type="file" accept="image/*,application/pdf" required>
         <label>Back of national ID</label><input name="id_back" type="file" accept="image/*,application/pdf" required>
         <p class="note">Accepted: JPG, PNG, WebP or PDF. Maximum 5 MB per file. Submit only your own documents.</p>
+        <p class="note">Kazi Safi uses these details only for identity checks, account security and lawful incident handling. Access is restricted to authorised administrators; records are retained only as long as necessary under the applicable privacy policy and law.</p>
+        <label class="agree"><input type="checkbox" name="identity_consent" required><span>I confirm these are my own documents and consent to Kazi Safi processing them for identity verification, security and lawful accountability purposes.</span></label>
         ${identity && identity.review_note ? `<p class="warnbox">Admin note: ${esc(identity.review_note)}</p>` : ""}
         <button class="btn btn-green" type="submit">${identity ? "Resubmit identity documents" : "Submit identity documents"}</button>
       </form>`}
@@ -839,7 +841,7 @@ VIEWS.admin = async () => {
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
       ${identityMarkup}
       ${(f.bio ? '<p class="meta" style="margin-top:6px">' + esc(f.bio) + '</p>' : '') + (f.photos.length ? '<div class="pics" style="margin-top:6px">' + f.photos.slice(0, 6).map(p => '<img src="' + esc(p.url) + '" alt="" data-act="bigpic" data-src="' + esc(p.url) + '">' ).join('') + '</div>' : '<p class="meta">No photos uploaded.</p>')}
-      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
+      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Approved ID documents, a profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
   return page(h);
 };
