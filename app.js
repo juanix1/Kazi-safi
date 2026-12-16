@@ -455,7 +455,7 @@ VIEWS.fundi = async r => {
       ${f.years ? `<p class="meta" style="margin-top:8px">${f.years} years experience</p>` : ""}
       <div class="actions" style="margin-top:14px">
         ${canHire ? `<a class="btn btn-green" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
-        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a>` : ""}</div></div>
+        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : ""}</div></div>
     <h3 style="margin:18px 0 8px">Past work</h3>
     ${f.photos.length ? `<div class="pgrid">${f.photos.map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" data-act="bigpic" data-src="${esc(p.url)}" style="cursor:zoom-in" loading="lazy">`).join("")}</div>` : '<p class="meta">No photos yet.</p>'}
     <h3 style="margin:18px 0 8px">Reviews</h3>
@@ -602,7 +602,7 @@ VIEWS.project = async r => {
     <div class="meta">${personChip(names, p.client_id, "Client")}${p.fundi_id ? personChip(names, p.fundi_id, "Fundi") : ""}</div>
     ${p.details ? `<p style="margin-top:8px">${esc(p.details)}</p>` : ""}
     <div class="actions" style="margin-top:10px">
-      ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a>` : ""}
+      ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a><button class="btn btn-ghost btn-sm" type="button" data-act="openSafetyReport" data-user="${otherId}" data-project="${p.id}">Report safety concern</button>` : ""}
       ${isClient && ["open", "hired"].includes(p.status) && !ms.some(m => m.status !== "unpaid") ? `<button class="btn btn-red btn-sm" data-act="cancelProject" data-pid="${p.id}">Cancel project</button>` : ""}
       ${me.role === "fundi" && p.status === "open" && !isClient ? `<button class="btn btn-green btn-sm" data-act="quote" data-pid="${p.id}" data-budget="${p.budget}" data-title="${esc(p.title)}" data-price="${myBid ? myBid.price : ""}" data-msg="${myBid ? esc(myBid.message || "") : ""}">${myBid ? "Change quote" : t("Send quote")}</button>` : ""}
     </div></div>`;
@@ -948,6 +948,14 @@ const ACTS = {
     openModal('<h3>Show this one-time PIN to the fundi</h3><div style="font-size:38px;font-weight:800;letter-spacing:8px;text-align:center;padding:20px 4px">' + esc(data.pin) + '</div>' +
       '<p class="note">The PIN expires in 5 minutes and can be used once. The fundi must enter it in their own Kazi Safi account.</p><button class="btn btn-ghost" data-act="closeModal">Close</button>');
   },
+  openSafetyReport(el) {
+    if (!session || !me) throw new Error("Please log in to report an account.");
+    openModal('<h3>Report a safety concern</h3><p class="note">For safety, impersonation, harassment or suspected fraud. For a payment milestone issue, use Raise dispute instead.</p>' +
+      '<form data-form="safetyReport" data-user="' + esc(el.dataset.user) + '" data-project="' + esc(el.dataset.project || "") + '">' +
+      '<label>Reason</label><select name="category" required><option value="identity_concern">Identity or impersonation concern</option><option value="unsafe_behaviour">Unsafe behaviour</option><option value="harassment">Harassment or threats</option><option value="fraud_or_payment">Suspected fraud or off-platform payment</option><option value="work_quality">Serious work-quality concern</option><option value="other">Other</option></select>' +
+      '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
+      '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
+  },
   async markNotification(el) {
     await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
     refresh();
@@ -1125,6 +1133,11 @@ const FORMS = {
     const d = new FormData(f);
     await rpc("fn_raise_dispute", { p_milestone: f.dataset.ms, p_reason: String(d.get("reason")).trim() });
     closeModal(); toast("Dispute opened. Kazi Safi will review it."); refresh();
+  },
+  async safetyReport(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_safety_report", { p_reported_user: f.dataset.user, p_project: f.dataset.project || null, p_category: d.get("category"), p_details: String(d.get("details") || "").trim() });
+    closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh();
   },
   async review(f) {
     const d = new FormData(f);
