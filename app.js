@@ -1054,6 +1054,8 @@ const FORMS = {
     else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
   },
   async post(f) {
+    if (!me || me.role !== "client") throw new Error("Only client accounts can post a project.");
+    if (!me.avatar_path) throw new Error("Please upload your client profile photograph in My Profile before posting a project.");
     const d = new FormData(f);
     const id = await rpc("fn_create_project", {
       p_title: String(d.get("title")).trim(), p_category: d.get("category"), p_area: String(d.get("area")).trim(), p_budget: parseInt(d.get("budget"), 10),
