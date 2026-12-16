@@ -1,54 +1,62 @@
-# Kazi Safi: setup (Supabase, free to start)
+# Kazi Safi setup
 
-You can do all of this from your phone's browser.
+## Supabase project already connected
 
-## 1. Create the project
-1. Go to **supabase.com** and sign up.
-2. Tap **New project**, name it `kazi-safi`, set a **database password** (save it), pick the region closest to Kenya.
-3. Wait a minute or two while it sets up.
+Kazi Safi is connected to the existing Supabase project:
 
-## 2. Create the database
-1. Open **SQL Editor > New query**.
-2. Open `backend/schema.sql`, copy **everything**, paste it in and tap **Run**. You should see "Success".
-3. If you see an error, copy the exact message and send it to Claude.
+- Project: `juanix1's Project`
+- Region: `eu-west-1` (Ireland)
+- Project URL: `https://tyfisvdsztfcpvxxcnkg.supabase.co`
+- Browser key: Supabase publishable key in `config.js`
 
-## 3. Sign-up settings
-- **Authentication > Providers > Email**: while testing, turn **off** "Confirm email". Turn it **on** again before real launch.
-- **Authentication > URL Configuration**: set **Site URL** to your website address (for example `https://juanix1.github.io/Kazi-safi/`) so password-reset emails work.
+The database schema, Row Level Security policies, Data API permissions, photo buckets and Realtime chat publication have already been installed and verified.
 
-## 4. Connect the app
-1. In Supabase open **Project Settings > API** and copy the **Project URL** and the **anon public** key.
-2. In Termux, in your project folder: `nano config.js`. Replace the two `PASTE_...` values, then save (Ctrl+O, Enter, Ctrl+X).
-3. The anon key is meant to be public. **Never put the `service_role` key in the website.**
+**Do not run `backend/schema.sql` again on this live project.** It is the setup script for a fresh database; it contains table and policy creation statements that are not intended to be re-run.
 
-## 5. Run it on your phone
-```
+## Browser configuration
+
+The static frontend reads `config.js`. Its Project URL and `sb_publishable_...` key are public client values and are safe to ship to the browser. The publishable key is designed to be visible; database access is restricted by grants and Row Level Security.
+
+The frontend does not read `.env`. The existing `.env.example` is for the separate Express/MongoDB backend scaffold. Never put a Supabase secret key, legacy `service_role` key, database password, JWT secret or Cloudinary secret in `config.js`, browser code, or a public GitHub repository.
+
+## Run locally
+
+```bash
 cd ~/kazi-safi
 python -m http.server 8080
 ```
-Open **http://localhost:8080** in your browser.
 
-## 6. Make yourself the admin
-1. Sign up in the app as a client with your own email.
-2. In Supabase **SQL Editor** run:
+Open `http://localhost:8080` in your browser.
+
+## Authentication settings
+
+In Supabase Dashboard:
+
+1. Open Authentication > Providers > Email.
+2. For early testing, you may temporarily disable email confirmation. Re-enable it before public launch.
+3. After deploying, set Authentication > URL Configuration > Site URL to the real website URL.
+4. Add the deployed website URL to the Redirect URLs list if needed.
+
+## Create the first administrator
+
+1. Open the deployed or local Kazi Safi website and register your own account.
+2. In Supabase SQL Editor, run the following after replacing the email with the exact email used for registration:
+
 ```sql
-update public.profiles set role = 'admin'
-where id = (select id from auth.users where email = 'YOUR-EMAIL-HERE');
+update public.profiles
+set role = 'admin'
+where id = (
+  select id from auth.users
+  where email = 'YOUR-REGISTRATION-EMAIL'
+);
 ```
-3. Log out and in again. An **Admin** tab appears. There you verify fundis, decide disputes, release money when a client stays silent for 3 days, and mark payouts as sent.
 
-## What the database protects
-- Money steps (pay, start, deliver, approve, release, refund) can only happen through safe functions, in the right order, by the right person.
-- A fundi cannot mark work delivered without a progress photo.
-- Phone and M-Pesa numbers are private. Phone numbers typed in chat are hidden.
-- Nobody can make themselves an admin or release money by calling the internal helpers.
+3. Log out and log in again. The Admin tab should appear.
 
-## IMPORTANT: payments are in test mode
-The app starts in **test mode** (`app_settings.demo_payments = 'true'`): the "Pay" button only records a pretend payment. **No real money is held or moved.** A banner on every page says so.
+Do not share your password or paste private credentials into chat.
 
-Do not take real clients' money until:
-1. You have a licensed payment partner (for example IntaSend or Pesapal) holding the money, not your own account or phone.
-2. A lawyer has reviewed the rules and the Central Bank of Kenya requirements.
-3. The partner's confirmation is connected so a milestone becomes "secured" only after a real M-Pesa payment is confirmed. Claude can build this next once you pick a partner.
+## Payment safety
 
-Until then, use the app to onboard real fundis, collect their photos, and run pretend jobs to learn how it works.
+Payments remain in **demo mode**. Test payments only update the demo milestone ledger; no real money is held or transferred.
+
+Before enabling real payments, Kazi Safi needs a licensed payment provider, secure server-side payment confirmation/webhooks, and legal and security review for Kenya. Do not promise users that the app holds real funds until this work is completed.
