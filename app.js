@@ -1015,7 +1015,8 @@ const FORMS = {
   },
   async identitySubmit(f) {
     const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
-    if (d.get("identity_consent") !== "on") throw new Error("Please confirm the identity-document privacy notice.");\n    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
+    if (d.get("identity_consent") !== "on") throw new Error("Please confirm the identity-document privacy notice.");
+    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
     for (const file of [front, back]) {
       if (file.size > 5 * 1024 * 1024) throw new Error("Each ID file must be 5 MB or smaller.");
       if (!["image/jpeg","image/png","image/webp","application/pdf"].includes(file.type)) throw new Error("Use JPG, PNG, WebP or PDF files only.");
