@@ -936,3 +936,161 @@ grant update (bio, specialities, years_experience) on public.fundi_profiles to a
 
 -- Supabase's automatic RLS event-trigger helper is not an app RPC.
 revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+
+ 
+-- ---------- large-project construction stage tracking (incremental migration) ----------
+-- Payment milestones remain separate: construction stage updates never release funds.
+alter table public.projects
+  add column if not exists tracking_level text not null default 'standard'
+  check (tracking_level in ('simple','standard','large'));
+
+create table if not exists public.project_stages (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  idx integer not null,
+  title text not null check (length(trim(title)) between 2 and 100),
+  description text,
+  status text not null default 'proposed' check (status in ('proposed','approved','in_progress','completed','rejected')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  started_at timestamptz,
+  completed_at timestamptz,
+  unique(project_id, idx)
+);
+create table if not exists public.stage_photos (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  stage_id uuid not null references public.project_stages(id) on delete cascade,
+  path text not null,
+  uploaded_by uuid not null references public.profiles(id),
+  caption text,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.stage_activity (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  stage_id uuid not null references public.project_stages(id) on delete cascade,
+  actor_id uuid not null references public.profiles(id),
+  action text not null check (action in ('proposed','approved','rejected','started','completed','note')),
+  note text,
+  created_at timestamptz not null default now()
+);
+create index if not exists project_stages_project_idx on public.project_stages(project_id, idx);
+create index if not exists stage_photos_stage_idx on public.stage_photos(stage_id, created_at);
+create index if not exists stage_activity_project_idx on public.stage_activity(project_id, created_at);
+
+alter table public.project_stages enable row level security;
+alter table public.stage_photos enable row level security;
+alter table public.stage_activity enable row level security;
+drop policy if exists project_stages_read on public.project_stages;
+create policy project_stages_read on public.project_stages for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=project_stages.project_id and
+    (p.client_id=auth.uid() or p.fundi_id=auth.uid() or public.is_admin())));
+drop policy if exists stage_photos_read on public.stage_photos;
+create policy stage_photos_read on public.stage_photos for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=stage_photos.project_id and
+    (p.client_id=auth.uid() or p.fundi_id=auth.uid() or public.is_admin())));
+drop policy if exists stage_photos_insert on public.stage_photos;
+create policy stage_photos_insert on public.stage_photos for insert to authenticated with check (
+  uploaded_by=auth.uid() and exists (
+    select 1 from public.project_stages s join public.projects p on p.id=s.project_id
+    where s.id=stage_photos.stage_id and s.project_id=stage_photos.project_id
+      and s.status='in_progress' and p.fundi_id=auth.uid() and p.tracking_level='large'));
+drop policy if exists stage_activity_read on public.stage_activity;
+create policy stage_activity_read on public.stage_activity for select to authenticated using (
+  exists (select 1 from public.projects p where p.id=stage_activity.project_id and
+    (p.client_id=auth.uid() or p.fundi_id=auth.uid() or public.is_admin())));
+grant select on public.project_stages, public.stage_photos, public.stage_activity to authenticated;
+grant insert on public.stage_photos to authenticated;
+
+create or replace function public.fn_set_project_tracking_level(p_project uuid,p_level text)
+returns void language plpgsql security definer set search_path=public as $$
+declare p public.projects%rowtype;
+begin
+  if p_level not in ('simple','standard','large') then raise exception 'Invalid tracking level'; end if;
+  select * into p from public.projects where id=p_project for update;
+  if not found or p.client_id<>auth.uid() then raise exception 'Not your project'; end if;
+  if p.status not in ('open','hired') then raise exception 'Tracking level can no longer be changed'; end if;
+  if exists(select 1 from public.milestones m where m.project_id=p_project and m.status<>'unpaid')
+    or exists(select 1 from public.project_stages s where s.project_id=p_project) then
+    raise exception 'Tracking level is locked after work has started or stages have been proposed';
+  end if;
+  update public.projects set tracking_level=p_level where id=p_project;
+end $$;
+
+create or replace function public.fn_add_project_stage(p_project uuid,p_title text,p_description text default null)
+returns uuid language plpgsql security definer set search_path=public as $$
+declare p public.projects%rowtype; v_id uuid; v_idx integer;
+begin
+  select * into p from public.projects where id=p_project for update;
+  if not found or p.fundi_id<>auth.uid() or p.status<>'hired' then raise exception 'Only the assigned fundi can propose stages'; end if;
+  if p.tracking_level<>'large' then raise exception 'Detailed stages are only enabled for large projects'; end if;
+  if exists(select 1 from public.project_stages where project_id=p_project and status in ('in_progress','completed')) then
+    raise exception 'The stage plan is locked after work starts. Agree any major changes with the client first';
+  end if;
+  if (select count(*) from public.project_stages where project_id=p_project and status<>'rejected')>=20 then
+    raise exception 'A project can have at most 20 active stages';
+  end if;
+  if length(trim(coalesce(p_title,'')))<2 or length(trim(p_title))>100 then raise exception 'Stage title must be 2 to 100 characters'; end if;
+  select coalesce(max(idx),-1)+1 into v_idx from public.project_stages where project_id=p_project;
+  insert into public.project_stages(project_id,idx,title,description,status)
+    values(p_project,v_idx,trim(p_title),nullif(trim(coalesce(p_description,'')),''),'proposed') returning id into v_id;
+  insert into public.stage_activity(project_id,stage_id,actor_id,action) values(p_project,v_id,auth.uid(),'proposed');
+  return v_id;
+end $$;
+
+create or replace function public.fn_review_project_stage(p_stage uuid,p_approve boolean,p_note text default null)
+returns void language plpgsql security definer set search_path=public as $$
+declare s public.project_stages%rowtype; p public.projects%rowtype;
+begin
+  select * into s from public.project_stages where id=p_stage for update;
+  if not found then raise exception 'Stage not found'; end if;
+  select * into p from public.projects where id=s.project_id;
+  if p.client_id<>auth.uid() then raise exception 'Only the client can review the proposed stage'; end if;
+  if s.status<>'proposed' then raise exception 'This stage is no longer awaiting review'; end if;
+  update public.project_stages set status=case when p_approve then 'approved' else 'rejected' end,updated_at=now() where id=s.id;
+  insert into public.stage_activity(project_id,stage_id,actor_id,action,note)
+    values(s.project_id,s.id,auth.uid(),case when p_approve then 'approved' else 'rejected' end,nullif(trim(coalesce(p_note,'')),''));
+end $$;
+
+create or replace function public.fn_delete_rejected_project_stage(p_stage uuid)
+returns void language plpgsql security definer set search_path=public as $$
+declare s public.project_stages%rowtype; p public.projects%rowtype;
+begin
+  select * into s from public.project_stages where id=p_stage for update;
+  if not found then raise exception 'Stage not found'; end if;
+  select * into p from public.projects where id=s.project_id;
+  if p.fundi_id<>auth.uid() or s.status<>'rejected' then raise exception 'Only the assigned fundi can remove a rejected stage'; end if;
+  delete from public.project_stages where id=s.id;
+end $$;
+
+create or replace function public.fn_update_project_stage(p_stage uuid,p_status text,p_note text default null)
+returns void language plpgsql security definer set search_path=public as $$
+declare s public.project_stages%rowtype; p public.projects%rowtype;
+begin
+  if p_status not in ('in_progress','completed') then raise exception 'Invalid stage update'; end if;
+  select * into s from public.project_stages where id=p_stage for update;
+  if not found then raise exception 'Stage not found'; end if;
+  select * into p from public.projects where id=s.project_id for update;
+  if p.fundi_id<>auth.uid() or p.tracking_level<>'large' then raise exception 'Only the assigned fundi can update this stage'; end if;
+  if p_status='in_progress' then
+    if s.status<>'approved' then raise exception 'The client must approve this stage before work starts'; end if;
+    if exists(select 1 from public.project_stages x where x.project_id=s.project_id and x.idx<s.idx and x.status<>'completed') then
+      raise exception 'Complete the previous stage first';
+    end if;
+    update public.project_stages set status='in_progress',started_at=now(),updated_at=now() where id=s.id;
+    insert into public.stage_activity(project_id,stage_id,actor_id,action,note) values(s.project_id,s.id,auth.uid(),'started',nullif(trim(coalesce(p_note,'')),''));
+  else
+    if s.status<>'in_progress' then raise exception 'Only a stage in progress can be completed'; end if;
+    if not exists(select 1 from public.stage_photos ph where ph.stage_id=s.id) then raise exception 'Upload at least one progress photo before completing this stage'; end if;
+    update public.project_stages set status='completed',completed_at=now(),updated_at=now() where id=s.id;
+    insert into public.stage_activity(project_id,stage_id,actor_id,action,note) values(s.project_id,s.id,auth.uid(),'completed',nullif(trim(coalesce(p_note,'')),''));
+  end if;
+end $$;
+
+revoke execute on function public.fn_set_project_tracking_level(uuid,text),
+  public.fn_add_project_stage(uuid,text,text),public.fn_review_project_stage(uuid,boolean,text),
+  public.fn_delete_rejected_project_stage(uuid),public.fn_update_project_stage(uuid,text,text) from public,anon;
+grant execute on function public.fn_set_project_tracking_level(uuid,text),
+  public.fn_add_project_stage(uuid,text,text),public.fn_review_project_stage(uuid,boolean,text),
+  public.fn_delete_rejected_project_stage(uuid),public.fn_update_project_stage(uuid,text,text) to authenticated;
