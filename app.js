@@ -52,7 +52,7 @@ function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").tex
 
 /* ================= state ================= */
 let sb = null, session = null, me = null, myFundi = null, myAgent = null;
-let settings = { demo: true, fee: 7 };
+let settings = { demo: false, fee: 7 };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
 const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
@@ -583,13 +583,13 @@ VIEWS.projects = async () => {
   if (me.role === "client") {
     const held = sum(ms.filter(m => ["secured", "working", "delivered", "disputed"].includes(m.status)), amtOf);
     const rel = sum(ms.filter(m => m.status === "released"), amtOf);
-    tiles = [["Held safely", ksh(held)], ["Released to fundis", ksh(rel)], ["Active projects", active]];
+    tiles = [["Payment records (not custody)", ksh(held)], ["Recorded releases (not payouts)", ksh(rel)], ["Active projects", active]];
   } else {
     const led = await db(sb.from("ledger").select("*").eq("fundi_id", me.id));
     const earned = sum(led.filter(l => l.type === "release_out"), l => l.net);
     const pending = sum(led.filter(l => l.type === "release_out" && l.payout_status === "pending"), l => l.net);
     const secured = sum(ms.filter(m => ["secured", "working", "delivered"].includes(m.status)), amtOf);
-    tiles = [["Earned (after fee)", ksh(earned)], ["Payout being sent", ksh(pending)], ["Secured for you", ksh(secured)], ["Active jobs", active]];
+    tiles = [["Earned (after fee)", ksh(earned)], ["Payout being sent", ksh(pending)], ["Test/recorded status (not funds)", ksh(secured)], ["Active jobs", active]];
     const bids = await db(sb.from("bids").select("*").eq("fundi_id", me.id).eq("status", "pending"));
     if (bids.length) extra = `<p class="note">You have ${bids.length} quote(s) waiting for a client's answer. See them on the <a href="#/jobs">Job board</a>.</p>`;
   }
@@ -727,10 +727,10 @@ VIEWS.project = async r => {
       const mp = photos.filter(x => x.milestone_id === m.id);
       let act = "";
       if (isClient) {
-        if (m.status === "unpaid" && prevDone && p.status === "hired") act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay ${ksh(m.amount)}</button>`;
-        else if (m.status === "secured") act = '<span class="meta">Your money is safe. Waiting for the fundi to start.</span>';
+        if (m.status === "unpaid" && prevDone && p.status === "hired") act = settings.demo ? `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>` : '<span class="meta">M-Pesa checkout is not active yet. Do not send money outside Kazi Safi.</span>';
+        else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
-        else if (m.status === "delivered") act = `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">${t("Approve and release money")}</button> <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
+        else if (m.status === "delivered") act = (settings.demo ? `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">Test approval</button>` : '<span class="meta">Delivery recorded. Payout is disabled until a matching customer payment and approved payment-partner arrangement are confirmed.</span>') + ` <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
       } else if (isFundi) {
         if (m.status === "unpaid") act = '<span class="meta">Waiting for the client to pay this milestone.</span>';
         else if (m.status === "secured") act = `<button class="btn btn-green btn-sm" data-act="start" data-ms="${m.id}">${t("Start work")}</button>`;
@@ -946,7 +946,7 @@ VIEWS.admin = async () => {
   const due = ledger.filter(l => l.type === "release_out" && l.payout_status === "pending");
 
   let h = `<h2>${t("Admin")}</h2><div class="stats">
-    <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Money being held · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
+    <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
   h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
@@ -956,7 +956,7 @@ VIEWS.admin = async () => {
     h += `<div class="disp"><b>${esc(report.category.replace(/_/g, " "))}</b><div class="meta">Reported account: ${esc(nm(reportNames, report.reported_user_id))} · Submitted by: ${esc(nm(reportNames, report.reporter_id))} · ${fmtT(report.created_at)}</div><p style="margin:8px 0">${esc(report.details)}</p>${report.project_id ? `<a href="#/project/${report.project_id}">Open related project</a>` : ""}<div class="actions" style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="reviewing">Mark reviewing</button><button class="btn btn-green btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="resolved">Resolve</button><button class="btn btn-red btn-sm" data-act="updateSafetyReport" data-report="${report.id}" data-status="dismissed">Dismiss</button></div></div>`;
   }
   h += `</section>`;
-  h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Money being held — project payments</h3>`;
+  h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Payment ledger records — not proof of custody</h3>`;
   h += heldMilestones.length ? heldMilestones.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)} <span class="badge">${esc(m.status)}</span><div class="meta">${p.id ? `<a href="#/project/${p.id}">Open project</a> · ` : ""}${fmtT(m.updated_at)}</div></div>`; }).join("") : '<p class="empty">No project payments are currently held.</p>';
   h += `</section><section id="admin-disputes"><h3 style="margin:16px 0 8px">Open disputes</h3>`;
   if (!disputes.length) h += '<p class="empty">No open disputes.</p>';
@@ -1158,7 +1158,7 @@ const ACTS = {
     return rpc("fn_approve", { p_milestone: el.dataset.ms }).then(() => { toast("Money released to the fundi. Kazi safi!"); refresh(); });
   },
   dispute(el) {
-    openModal(`<h3>Raise a dispute</h3><p class="note">Kazi Safi will review the chat and photos. The money stays held until a decision is made.</p>
+    openModal(`<h3>Raise a dispute</h3><p class="note">Kazi Safi will review the project evidence. In this beta, no customer funds are held by the platform, so this report does not trigger a refund or payout.</p>
       <form data-form="dispute" data-ms="${el.dataset.ms}"><label>What is wrong?</label><textarea name="reason" required minlength="5" placeholder="e.g. The wood is not mahogany as agreed"></textarea>
       <div style="margin-top:12px"><button class="btn btn-red" type="submit">Submit dispute</button></div></form>`);
   },
