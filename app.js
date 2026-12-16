@@ -790,7 +790,7 @@ VIEWS.admin = async () => {
       <div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div></div>`;
   }
 
-  h += `<h3 style="margin:16px 0 8px">Delivered, client silent for over 3 days</h3>`;
+  h += `</section><h3 style="margin:16px 0 8px">Delivered, client silent for over 3 days</h3>`;
   h += overdue.length ? overdue.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)}
       <div class="meta">Delivered ${fmtT(m.updated_at)} &middot; Client: ${esc(nm(names, p.client_id))}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="adminRelease" data-ms="${m.id}">Release to fundi</button></div></div>`; }).join("") : '<p class="empty">Nothing waiting.</p>';
 
