@@ -1495,19 +1495,35 @@ document.addEventListener("change", e => { if (e.target && e.target.id === "cat"
 async function init() {
   applyTheme(); applyLangBtn();
   window.addEventListener("hashchange", () => render());
+
+  // Render the public home page immediately. A slow/stalled auth or settings
+  // request must never leave the visitor staring at the initial Loading screen.
+  render();
+
   if (configured() && window.supabase) {
     try {
       sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
-      const s = await sb.auth.getSession(); session = s.data.session;
-      await Promise.all([loadMe(), loadSettings()]);
       sb.auth.onAuthStateChange((ev, s2) => {
         setTimeout(async () => {
-          session = s2; await loadMe();
+          session = s2;
+          try { await Promise.race([loadMe(), new Promise(resolve => setTimeout(resolve, 7000))]); }
+          catch (e) { console.error("Profile load:", e); }
           if (ev === "PASSWORD_RECOVERY") location.hash = "#/reset";
           if (ev === "SIGNED_IN" || ev === "SIGNED_OUT" || ev === "USER_UPDATED" || ev === "PASSWORD_RECOVERY") render({ keep: true });
         }, 0);
       });
-    } catch (e) { console.error(e); }
+
+      // Bound startup waits so a weak mobile connection cannot block the app.
+      const s = await Promise.race([
+        sb.auth.getSession(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Authentication is taking too long. You can still browse the public pages; refresh to try signing in again.")), 7000))
+      ]);
+      session = s.data.session;
+      await Promise.race([
+        Promise.all([loadMe(), loadSettings()]),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Account setup is taking too long. Public browsing is still available.")), 7000))
+      ]);
+    } catch (e) { console.error("Kazi Safi startup:", e); }
   }
   render();
 }
