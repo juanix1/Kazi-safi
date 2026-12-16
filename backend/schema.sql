@@ -27,6 +27,7 @@ create table public.profiles (
   role       text not null check (role in ('client','fundi','admin')),
   full_name  text not null,
   area       text,
+  avatar_path text,
   created_at timestamptz not null default now()
 );
 
@@ -239,7 +240,7 @@ create policy profiles_read on public.profiles for select using (
 );
 create policy profiles_update on public.profiles for update using (id = auth.uid());
 revoke update on public.profiles from authenticated;
-grant  update (full_name, area) on public.profiles to authenticated;
+grant  update (full_name, area, avatar_path) on public.profiles to authenticated;
 
 create policy private_read   on public.user_private for select using (id = auth.uid() or public.is_admin());
 create policy private_update on public.user_private for update using (id = auth.uid());
@@ -516,9 +517,19 @@ revoke execute on function public._release(uuid), public._make_milestones(uuid, 
 
 -- ---------- photo storage ----------
 insert into storage.buckets (id, name, public) values
+  ('avatars',   'avatars',   true),     -- profile photos: public
   ('portfolio', 'portfolio', true),    -- fundi work photos: public
   ('progress',  'progress',  false)    -- project progress photos: only the client, the fundi and admin
 on conflict (id) do nothing;
+
+create policy avatars_public_read on storage.objects for select using (bucket_id = 'avatars');
+create policy avatars_owner_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy avatars_owner_update on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy avatars_owner_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 create policy portfolio_read   on storage.objects for select using (bucket_id = 'portfolio');
 create policy portfolio_insert on storage.objects for insert to authenticated
