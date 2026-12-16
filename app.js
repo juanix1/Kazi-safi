@@ -818,7 +818,7 @@ VIEWS.admin = async () => {
     db(sb.from("milestones").select("*").eq("status", "delivered")),
     db(sb.from("milestones").select("*").in("status", ["secured", "working", "delivered", "disputed"]).order("updated_at", { ascending: false })),
     db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300)),
-    db(sb.from("safety_reports").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100))
+    db(sb.from("safety_reports").select("*").in("status", ["open", "reviewing"]).order("created_at", { ascending: false }).limit(100))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
   const identityRows = fundis.length ? await db(sb.from("fundi_identity_documents").select("*").in("fundi_id", fundis.map(f => f.id))) : [];
@@ -846,7 +846,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Money being held · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Open safety reports (${safetyReports.length})</h3>`;
+  h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
   for (const report of safetyReports) {
     const reportNames = await namesFor([report.reporter_id, report.reported_user_id]);
