@@ -540,6 +540,7 @@ VIEWS.projects = async () => {
     if (bids.length) extra = `<p class="note">You have ${bids.length} quote(s) waiting for a client's answer. See them on the <a href="#/jobs">Job board</a>.</p>`;
   }
   return page(`<h2>${me.role === "client" ? t("My projects") : t("My jobs")}</h2>
+    <div class="actions" style="margin:8px 0 14px">${me.role === "client" ? '<a class="btn btn-green btn-sm" href="#/post">Post a job</a><a class="btn btn-ghost btn-sm" href="#/fundis">Find fundis</a>' : '<a class="btn btn-green btn-sm" href="#/jobs">Browse jobs</a><a class="btn btn-ghost btn-sm" href="#/profile">Update profile</a>'}<a class="btn btn-ghost btn-sm" href="#/notifications">Notifications</a></div>
     <div class="stats">${tiles.map(x => `<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>${extra}
     ${me.role === "client" ? `<a class="btn btn-green btn-sm" href="#/post">${t("Post a job")}</a>` : ""}
     ${projs.length ? projs.map(p => projCard(p, ms.filter(m => m.project_id === p.id), me.role === "client" ? (p.fundi_id ? "Fundi: " + nm(names, p.fundi_id) : "Waiting for quotes") : "Client: " + nm(names, p.client_id))).join("")
@@ -575,7 +576,7 @@ VIEWS.project = async r => {
   let h = `<a class="meta" href="#/projects">&larr; ${isClient ? t("My projects") : t("My jobs")}</a>
     <div class="panel" style="margin-top:10px"><h2 style="margin:0">${esc(p.title)}</h2>
     <div style="margin:6px 0">${msBadge(p, ms)}</div>
-    <div class="meta">${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
+    <div class="meta">Project ref: KS-${p.id.slice(0,8).toUpperCase()} &middot; ${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
     <div class="meta">${personChip(names, p.client_id, "Client")}${p.fundi_id ? personChip(names, p.fundi_id, "Fundi") : ""}</div>
     ${p.details ? `<p style="margin-top:8px">${esc(p.details)}</p>` : ""}
     <div class="actions" style="margin-top:10px">
@@ -945,7 +946,7 @@ const ACTS = {
       <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Send quote")}</button></div></form>`);
   },
   acceptBid(el) {
-    if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? Other quotes will be declined.")) return;
+    if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
   },
   cancelProject(el) {
