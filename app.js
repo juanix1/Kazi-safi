@@ -458,6 +458,11 @@ VIEWS.post = async r => {
       <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
       <label for="deadline">Needed by</label><input id="deadline" name="deadline" type="date" min="${today}" required>
+      <label for="trackingLevel">Project tracking</label><select id="trackingLevel" name="tracking_level">
+        <option value="simple">Simple — small repairs and quick jobs</option>
+        <option value="standard" selected>Standard — a few milestones and progress photos</option>
+        <option value="large">Large — custom construction stages and photo evidence</option>
+      </select><p class="note">For large projects, your fundi will propose a step-by-step work plan for you to review before starting.</p>
       <label for="details">More details (wood type, size, finish)</label><textarea id="details" name="details" placeholder="e.g. Mahogany, dark finish, delivery to 3rd floor"></textarea>
       <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Not sure of the budget? Cost estimator</summary>
         <div class="row" style="margin-top:8px"><div><label>Size</label><select id="eSize" data-change="est"><option value="0.8">Small</option><option value="1" selected>Standard</option><option value="1.35">Large</option></select></div>
@@ -546,15 +551,19 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, stages, stagePhotos, stageActivity] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
     db(sb.from("disputes").select("*").eq("project_id", p.id).order("created_at")),
-    db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle())
+    db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle()),
+    db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
+    db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at"))
   ]);
   const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
   const signed = await signedMap(photos.map(x => x.path));
+  const stageSigned = await signedMap(stagePhotos.map(x => x.path));
   const isClient = p.client_id === me.id, isFundi = p.fundi_id === me.id, isAdmin = me.role === "admin";
   const otherId = isClient ? p.fundi_id : isFundi ? p.client_id : null;
   const myBid = bids.find(b => b.fundi_id === me.id);
@@ -591,6 +600,33 @@ VIEWS.project = async r => {
       <button class="btn btn-green btn-sm" data-act="acceptBid" data-bid="${b.id}" data-name="${esc(nm(names, b.fundi_id))}" data-price="${b.price}">Accept this quote</button></div></div>`).join("") : '<p class="empty">No quotes yet. Verified fundis can see your job on the Job board.</p>');
   }
   if (p.status === "open" && myBid && !isClient) h += `<div class="safe-bar" style="margin-top:12px">Your quote: <b>${ksh(myBid.price)}</b> (${esc(myBid.status)}). The client will pick a fundi.</div>`;
+
+  if (p.tracking_level === "large" && p.status === "hired") {
+    const lockedPlan = stages.some(s => ["approved","in_progress","completed"].includes(s.status));
+    h += '<section style="padding:18px 0"><h3>Detailed project progress</h3><p class="sub">The fundi proposes the construction stages. You review the plan, then follow progress photos and updates as each stage is completed.</p><div class="panel">';
+    if (!stages.length) h += '<p class="meta">The fundi has not proposed the project stages yet.</p>';
+    stages.forEach((stage, index) => {
+      const badgeClass = stage.status === "completed" ? "ok" : stage.status === "rejected" ? "bad" : "";
+      const badgeText = ({proposed:"Awaiting your review",approved:"Approved — waiting to start",in_progress:"In progress",completed:"Completed",rejected:"Changes requested"})[stage.status] || stage.status;
+      const priorDone = index === 0 || stages.slice(0,index).every(x => x.status === "completed");
+      const pics = stagePhotos.filter(x => x.stage_id === stage.id);
+      const events = stageActivity.filter(x => x.stage_id === stage.id);
+      let controls = "";
+      if (isClient && stage.status === "proposed") controls = '<div class="actions"><button class="btn btn-green btn-sm" data-act="stageApprove" data-stage="'+stage.id+'">Approve stage</button><button class="btn btn-red btn-sm" data-act="stageReject" data-stage="'+stage.id+'">Request changes</button></div>';
+      if (isFundi && stage.status === "rejected") controls = '<button class="btn btn-ghost btn-sm" data-act="stageDelete" data-stage="'+stage.id+'">Remove rejected stage</button>';
+      if (isFundi && stage.status === "approved" && priorDone) controls = '<button class="btn btn-green btn-sm" data-act="stageStart" data-stage="'+stage.id+'">Start this stage</button>';
+      if (isFundi && stage.status === "in_progress") controls = '<label class="btn btn-ghost btn-sm" for="stage-photo-'+stage.id+'" style="margin:0;display:inline-block">Add progress photo</label><input type="file" id="stage-photo-'+stage.id+'" accept="image/*" hidden data-change="stagePhoto" data-pid="'+p.id+'" data-stage="'+stage.id+'"> <button class="btn btn-green btn-sm" data-act="stageComplete" data-stage="'+stage.id+'">Mark stage complete</button>';
+      h += '<div class="mrow '+(stage.status === "completed" ? "done" : (stage.status === "in_progress" ? "now" : ""))+'" style="flex-direction:column;gap:7px"><div style="display:flex;gap:10px;align-items:flex-start"><span class="dot"></span><div style="flex:1"><b>'+(index+1)+'. '+esc(stage.title)+'</b> <span class="badge '+badgeClass+'">'+badgeText+'</span>'+(stage.description ? '<p class="meta">'+esc(stage.description)+'</p>' : '')+'<p class="meta">'+(stage.started_at ? 'Started '+fmtT(stage.started_at) : '')+(stage.completed_at ? ' · Completed '+fmtT(stage.completed_at) : '')+'</p></div></div>';
+      if (pics.length) h += '<div class="pics">'+pics.map(x => stageSigned[x.path] ? '<img src="'+esc(stageSigned[x.path])+'" alt="Stage progress photo" data-act="bigpic" data-src="'+esc(stageSigned[x.path])+'" style="cursor:zoom-in">' : '').join('')+'</div>';
+      if (events.length) h += '<div class="meta">'+events.map(ev => esc(({proposed:"Proposed",approved:"Client approved",rejected:"Changes requested",started:"Work started",completed:"Stage completed",note:"Update"})[ev.action] || ev.action)+' · '+fmtT(ev.created_at)+(ev.note ? ' — '+esc(ev.note) : '')).join('<br>')+'</div>';
+      if (controls) h += '<div class="actions">'+controls+'</div>';
+      h += '</div>';
+    });
+    if (isFundi && !lockedPlan) h += '<form data-form="stageAdd" data-pid="'+p.id+'" style="border-top:1px solid var(--line);padding-top:12px;margin-top:10px"><b>Propose a work stage</b><label>Stage name</label><input name="title" required minlength="2" maxlength="100" placeholder="e.g. Assemble bed frame"><label>What will happen in this stage?</label><textarea name="description" maxlength="500" placeholder="Describe the work the client should expect"></textarea><button class="btn btn-green btn-sm" type="submit">Add stage for client approval</button></form>';
+    if (isClient) h += '<p class="note">Approve or request changes to proposed stages. The fundi cannot start a stage until you approve it. Progress updates do not release payments.</p>';
+    if (isFundi && lockedPlan) h += '<p class="note">The approved work plan is locked once a stage starts. Discuss any major scope changes with the client in chat.</p>';
+    h += '</div></section>';
+  }
 
   if (ms.length) {
     const fee = settings.fee;
@@ -876,6 +912,23 @@ const ACTS = {
     if (ok && !confirm("Have you personally checked this fundi's original government ID and reviewed at least one genuine work photo? Only confirm if both checks are complete.")) return;
     return rpc("fn_set_fundi_status", { p_fundi: el.dataset.fundi, p_status: s, p_id_checked: ok, p_work_reviewed: ok }).then(() => { toast("Updated."); refresh(); });
   },
+  stageApprove(el) {
+    return rpc("fn_review_project_stage", { p_stage: el.dataset.stage, p_approve: true, p_note: null }).then(() => { toast("Stage approved."); refresh(); });
+  },
+  stageReject(el) {
+    if (!confirm("Request changes to this proposed stage? The fundi will need to remove and propose it again.")) return;
+    return rpc("fn_review_project_stage", { p_stage: el.dataset.stage, p_approve: false, p_note: "Please revise this stage and submit it again." }).then(() => { toast("Changes requested."); refresh(); });
+  },
+  stageDelete(el) {
+    if (!confirm("Remove this rejected stage?")) return;
+    return rpc("fn_delete_rejected_project_stage", { p_stage: el.dataset.stage }).then(() => { toast("Rejected stage removed."); refresh(); });
+  },
+  stageStart(el) {
+    openModal('<h3>Start this stage?</h3><p class="note">This will mark the approved stage as in progress. Add a short note if useful.</p><form data-form="stageUpdate" data-stage="'+el.dataset.stage+'" data-status="in_progress"><label>Progress note (optional)</label><textarea name="note" placeholder="e.g. Cutting and assembling the bed frame"></textarea><button class="btn btn-green" type="submit">Start stage</button></form>');
+  },
+  stageComplete(el) {
+    openModal('<h3>Complete this stage</h3><p class="note">At least one progress photo is required before a stage can be completed.</p><form data-form="stageUpdate" data-stage="'+el.dataset.stage+'" data-status="completed"><label>Completion note (optional)</label><textarea name="note" placeholder="e.g. Frame assembled and joints checked"></textarea><button class="btn btn-green" type="submit">Confirm stage completion</button></form>');
+  },
   async delPhoto(el) {
     if (!confirm("Delete this photo?")) return;
     await sb.storage.from("portfolio").remove([el.dataset.path]);
@@ -928,12 +981,23 @@ const FORMS = {
       p_title: String(d.get("title")).trim(), p_category: d.get("category"), p_area: String(d.get("area")).trim(), p_budget: parseInt(d.get("budget"), 10),
       p_deadline: d.get("deadline") || null, p_details: String(d.get("details") || "").trim(), p_fundi_id: d.get("fundi") || null
     });
+    await rpc("fn_set_project_tracking_level", { p_project: id, p_level: d.get("tracking_level") || "standard" });
     toast("Job posted."); location.hash = "#/project/" + id;
   },
   async quote(f) {
     const d = new FormData(f);
     await rpc("fn_submit_bid", { p_project: f.dataset.pid, p_price: parseInt(d.get("price"), 10), p_message: String(d.get("message")).trim() });
     closeModal(); toast("Quote sent."); refresh();
+  },
+  async stageAdd(f) {
+    const d = new FormData(f);
+    await rpc("fn_add_project_stage", { p_project: f.dataset.pid, p_title: String(d.get("title")).trim(), p_description: String(d.get("description") || "").trim() });
+    toast("Stage proposed. The client can now review it."); refresh();
+  },
+  async stageUpdate(f) {
+    const d = new FormData(f);
+    await rpc("fn_update_project_stage", { p_stage: f.dataset.stage, p_status: f.dataset.status, p_note: String(d.get("note") || "").trim() });
+    closeModal(); toast(d.get("note") ? "Progress update saved." : "Stage updated."); refresh();
   },
   async dispute(f) {
     const d = new FormData(f);
@@ -990,6 +1054,16 @@ const CHANGES = {
     await upload("progress", path, blob);
     await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
     toast("Photo added."); refresh();
+  },
+  async stagePhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+    toast("Uploading stage progress photo...");
+    const blob = await compress(file);
+    const path = el.dataset.pid + "/stages/" + el.dataset.stage + "-" + Date.now() + ".jpg";
+    await upload("progress", path, blob);
+    await db(sb.from("stage_photos").insert({ project_id: el.dataset.pid, stage_id: el.dataset.stage, path, uploaded_by: me.id }));
+    toast("Stage photo added."); refresh();
   },
   async avatarPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
