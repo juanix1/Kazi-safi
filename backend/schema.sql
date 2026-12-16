@@ -189,7 +189,7 @@ create trigger on_auth_user_created
 
 -- hide phone numbers in chat so deals stay inside the app
 create or replace function public.mask_contacts() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = public as $
 begin
   new.body := regexp_replace(new.body,
     '(\+?254|0)[ .-]?[17]([ .-]?[0-9]){8}',
@@ -538,3 +538,22 @@ create policy progress_insert on storage.objects for insert to authenticated wit
 
 -- ---------- live chat ----------
 alter publication supabase_realtime add table public.messages;
+
+
+-- ---------- Supabase Data API permissions ----------
+-- New Supabase projects may not expose public tables automatically.
+-- Grants control API access; RLS policies above still control which rows users see.
+grant usage on schema public to anon, authenticated;
+grant select on public.app_settings, public.profiles, public.fundi_profiles,
+  public.fundi_photos, public.fundi_ratings, public.reviews to anon;
+grant select on all tables in schema public to authenticated;
+grant insert on public.messages, public.fundi_photos, public.progress_photos to authenticated;
+grant delete on public.fundi_photos to authenticated;
+
+-- Only allow users to edit their own permitted profile fields (RLS enforces ownership).
+grant update (full_name, area) on public.profiles to authenticated;
+grant update (phone, mpesa_number) on public.user_private to authenticated;
+grant update (bio, specialities, years_experience) on public.fundi_profiles to authenticated;
+
+-- Supabase's automatic RLS event-trigger helper is not an app RPC.
+revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
