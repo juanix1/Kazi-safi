@@ -76,3 +76,14 @@ This adds:
 Field agents use an existing client account that an admin activates. Agents can submit reports but cannot approve reports or release money. Admins review inspection reports; clients still approve delivered work through the existing project flow.
 
 **Important:** This is the operational inspection foundation, not real escrow. The live beta must keep real payments disabled until a licensed payment partner, server-side M-Pesa callbacks, custody/payout arrangements, and Kenyan legal/compliance review are complete.
+
+
+## Payment safeguards foundation
+
+Run `backend/payment_safeguards.sql` on the existing Kazi Safi database after the current schema. It:
+- keeps `payments_enabled=false`, `payment_provider=none` and `demo_payments=false`;
+- requires a matching recorded customer payment before work can start, a milestone can be released, or a dispute can refund/release it;
+- prevents duplicate secured-in, release-out and refund-out ledger entries for a milestone;
+- retains the large-project field-inspection approval gate.
+
+This does **not** connect M-Pesa, create an escrow account, prove custody, or send payouts. Do not enable payments until a payment partner confirms in writing that it can hold marketplace funds under an appropriate safeguarded/trust arrangement and release/refund them according to Kazi Safi's milestone instructions.
