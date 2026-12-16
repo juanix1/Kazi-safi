@@ -756,7 +756,7 @@ VIEWS.profile = async r => {
   }
   const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Review the identity section and contact Kazi Safi.</div>' : '<div class="badge">Verification pending: complete identity verification, profile photo and work portfolio checks.</div>') : "";
   return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
-    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge bad">Required</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
+    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge ${me.avatar_path ? "ok" : "bad"}">${me.avatar_path ? "Photo saved" : "Required"}</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
     <form id="profForm" data-form="profile">
       <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
       <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
@@ -830,7 +830,7 @@ VIEWS.admin = async () => {
   h += `</section><h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
   h += fundis.length ? fundis.map(f => {
     const pv = priv.find(x => x.id === f.id) || {};
-    const canVerify = !!f.avatar && f.photos.length > 0;
+    const canVerify = !!f.avatar && f.photos.length > 0 && identityRows.some(x => x.fundi_id === f.id && x.status === "approved");
     const doc = identityRows.find(x => x.fundi_id === f.id), links = identityLinks[f.id] || {};
     const identityMarkup = doc
       ? '<div class="panel" style="margin-top:10px"><b>Private identity verification</b><div class="meta">Legal name: ' + esc(doc.legal_name) + ' · ID number: ' + esc(doc.id_number) + ' · Status: ' + esc(doc.status) + '</div><div style="margin-top:6px">' + (links.front ? '<a href="' + esc(links.front) + '" target="_blank" rel="noopener">View ID front</a>' : 'Front unavailable') + ' · ' + (links.back ? '<a href="' + esc(links.back) + '" target="_blank" rel="noopener">View ID back</a>' : 'Back unavailable') + '</div>' + (doc.review_note ? '<p class="note">Previous note: ' + esc(doc.review_note) + '</p>' : '') + (doc.status !== "approved" ? '<div class="actions"><button class="btn btn-green btn-sm" data-act="identityReview" data-fundi="' + f.id + '" data-decision="approved">Approve ID documents</button><button class="btn btn-red btn-sm" data-act="identityReview" data-fundi="' + f.id + '" data-decision="rejected">Reject / request correction</button></div>' : '<span class="badge ok">ID approved</span>') + '</div>'
@@ -1015,7 +1015,7 @@ const FORMS = {
   },
   async identitySubmit(f) {
     const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
-    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
+    if (d.get("identity_consent") !== "on") throw new Error("Please confirm the identity-document privacy notice.");\n    if (!(front instanceof File) || !front.size || !(back instanceof File) || !back.size) throw new Error("Upload both sides of your national ID.");
     for (const file of [front, back]) {
       if (file.size > 5 * 1024 * 1024) throw new Error("Each ID file must be 5 MB or smaller.");
       if (!["image/jpeg","image/png","image/webp","application/pdf"].includes(file.type)) throw new Error("Use JPG, PNG, WebP or PDF files only.");
