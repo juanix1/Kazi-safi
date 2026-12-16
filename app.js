@@ -623,7 +623,7 @@ VIEWS.agent = async () => {
     h += '<p class="note">'+esc(a.assignment_note || "Please inspect the completed milestone and submit a factual report.")+'</p>';
     h += reports.length ? '<h4>Previous inspection reports</h4>'+reports.map(x=>'<div class="rv"><b>'+esc(x.status)+'</b> · '+esc(x.progress_percent)+'% · '+esc(x.recommendation)+'<div class="meta">'+fmtT(x.submitted_at)+' · '+esc(x.findings)+'</div></div>').join("") : "";
     if (delivered.length) {
-      h += '<form data-form="agentInspection" data-assignment="'+a.id+'" data-project="'+a.project_id+'" class="panel" style="margin-top:10px"><h4>Submit milestone inspection</h4><label>Milestone</label><select name="milestone" required>'+delivered.map(m=>'<option value="'+m.id+'">'+esc(m.label)+' · '+ksh(m.amount)+'</option>').join("")+'</select><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity"> Fundi identity matched the assigned profile</label><label><input type="checkbox" name="scope"> Work matches the agreed scope</label><label><input type="checkbox" name="materials"> Materials match the agreement</label><label><input type="checkbox" name="workmanship"> Workmanship and finish checked</label><label><input type="checkbox" name="site"> Site condition and safety checked</label></div><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="hold">Hold — needs further review</option><option value="rework">Rework — corrections needed</option></select><label>Findings (10–2,000 characters)</label><textarea name="findings" required minlength="10" maxlength="2000" placeholder="Describe what you personally checked, what is complete and any issues."></textarea><label>Inspection photographs (at least one)</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><p class="note">Upload clear photos of the work and relevant details. Do not photograph national IDs.</p><button class="btn btn-green" type="submit">Submit inspection report</button></form>';
+      h += '<form data-form="agentInspection" data-assignment="'+a.id+'" data-project="'+a.project_id+'" class="panel" style="margin-top:10px"><h4>Submit milestone inspection</h4><label>Milestone</label><select name="milestone" required>'+delivered.map(m=>'<option value="'+m.id+'">'+esc(m.label)+' · '+ksh(m.amount)+'</option>').join("")+'</select><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity" required> Fundi identity matched the assigned profile</label><label><input type="checkbox" name="scope" required> Work matches the agreed scope</label><label><input type="checkbox" name="materials" required> Materials match the agreement</label><label><input type="checkbox" name="workmanship" required> Workmanship and finish checked</label><label><input type="checkbox" name="site" required> Site condition and safety checked</label></div><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="hold">Hold — needs further review</option><option value="rework">Rework — corrections needed</option></select><label>Findings (10–2,000 characters)</label><textarea name="findings" required minlength="10" maxlength="2000" placeholder="Describe what you personally checked, what is complete and any issues."></textarea><label>Inspection photographs (at least one)</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><p class="note">Upload clear photos of the work and relevant details. Do not photograph national IDs.</p><button class="btn btn-green" type="submit">Submit inspection report</button></form>';
     } else h += '<p class="note">No delivered milestone is waiting for inspection. The fundi must mark a milestone delivered first.</p>';
     h += '</div>';
   }
@@ -637,7 +637,7 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity, fieldInspections] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
@@ -647,7 +647,8 @@ VIEWS.project = async r => {
     db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at")),
-    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100))
+    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("field_inspections").select("*").eq("project_id", p.id).order("submitted_at", { ascending: false }))
   ]);
   const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
   const signed = await signedMap(photos.map(x => x.path));
@@ -761,6 +762,18 @@ VIEWS.project = async r => {
   }
   h += '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3><p class="sub">A record of project updates and messages. Private chat content is not copied into this history.</p>' +
     (activity.length ? '<div class="timeline">' + activity.map(ev => '<div class="mrow"><b>' + esc(ev.event_type.replace(/_/g, ' ')) + '</b><div class="meta">' + esc(ev.summary) + ' · ' + fmtT(ev.created_at) + '</div></div>').join('') + '</div>' : '<p class="meta">No activity recorded yet.</p>') + '</section>';
+
+
+  if (fieldInspections.length) {
+    h += '<section class="panel" style="margin-top:14px"><h3>Kazi Safi field inspection reports</h3><p class="sub">Independent site observations. The report does not replace your own review or guarantee the work.</p>';
+    for (const ins of fieldInspections) {
+      const reportPhotos=[];
+      for (const path of (ins.evidence_paths||[])) { const u=await sb.storage.from("field-inspections").createSignedUrl(path,300); if(u.data&&u.data.signedUrl) reportPhotos.push(u.data.signedUrl); }
+      const checks=ins.checklist||{};
+      h += '<div class="rv"><b>'+esc(ins.status)+'</b> · '+esc(ins.progress_percent)+'% · '+esc(ins.recommendation)+'<div class="meta">Inspection submitted '+fmtT(ins.submitted_at)+'</div><p>'+esc(ins.findings)+'</p><div class="meta">Identity: '+(checks.identity_matched?'Checked':'Not checked')+' · Scope: '+(checks.scope_matches?'Checked':'Not checked')+' · Materials: '+(checks.materials_match?'Checked':'Not checked')+' · Workmanship: '+(checks.workmanship_checked?'Checked':'Not checked')+' · Site safety: '+(checks.site_safety_checked?'Checked':'Not checked')+'</div><div class="pics">'+reportPhotos.map(u=>'<img src="'+esc(u)+'" alt="Field inspection evidence" data-act="bigpic" data-src="'+esc(u)+'">').join("")+'</div>'+(ins.review_note?'<p class="note">Review note: '+esc(ins.review_note)+'</p>':'')+'</div>';
+    }
+    h += '</section>';
+  }
 
   if (p.tracking_level === "large" && p.status === "hired") {
     afterRender = () => { pollTimer = setInterval(() => refresh().catch(() => {}), 15000); };
@@ -901,10 +914,15 @@ VIEWS.admin = async () => {
   const [fieldAgents, allProfiles, largeProjects, fieldAssignments, pendingInspections] = await Promise.all([
     db(sb.from("field_agents").select("*").order("created_at", { ascending: false })),
     db(sb.from("profiles").select("id,full_name,role,area").order("full_name")),
-    db(sb.from("projects").select("id,title,budget,area,status").eq("status","hired").gte("budget",30000).order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("projects").select("id,title,budget,area,status").eq("status","hired").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("field_agent_assignments").select("*").order("created_at", { ascending: false }).limit(150)),
     db(sb.from("field_inspections").select("*").eq("status","submitted").order("submitted_at", { ascending: false }).limit(100))
   ]);
+  const hiredProjectIds = largeProjects.map(p=>p.id);
+  const hiredMilestones = hiredProjectIds.length ? await db(sb.from("milestones").select("project_id,amount").in("project_id",hiredProjectIds)) : [];
+  const totalsByProject = {};
+  hiredMilestones.forEach(m=>{totalsByProject[m.project_id]=(totalsByProject[m.project_id]||0)+Number(m.amount||0);});
+  largeProjects.splice(0,largeProjects.length,...largeProjects.filter(p=>(totalsByProject[p.id]||p.budget)>=30000));
   const activeAgentIds = fieldAgents.filter(a=>a.active).map(a=>a.user_id);
   const candidateProfiles = allProfiles.filter(x=>x.role==="client" && !fieldAgents.some(a=>a.user_id===x.id));
   const fieldNames = await namesFor([...fieldAgents.map(a=>a.user_id),...pendingInspections.map(i=>i.inspector_id)]);
@@ -989,7 +1007,7 @@ VIEWS.admin = async () => {
     const p=fieldProjects.find(x=>x.id===i.project_id)||{}, m=fieldMilestones.find(x=>x.id===i.milestone_id)||{};
     const links=[];
     for (const path of (i.evidence_paths||[])) { const u=await sb.storage.from("field-inspections").createSignedUrl(path,300); if(u.data&&u.data.signedUrl) links.push(u.data.signedUrl); }
-    h += '<div class="disp"><b>'+esc(p.title||"Project")+' · '+esc(m.label||"Milestone")+'</b><div class="meta">Agent: '+esc(nm(fieldNames,i.inspector_id))+' · '+esc(i.progress_percent)+'% · '+esc(i.recommendation)+' · '+fmtT(i.submitted_at)+'</div><p>'+esc(i.findings)+'</p><div class="pics">'+links.map(u=>'<img src="'+esc(u)+'" alt="Inspection evidence" data-act="bigpic" data-src="'+esc(u)+'">').join("")+'</div><div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="approved">Approve inspection</button><button class="btn btn-red btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="rejected">Reject report</button></div></div>';
+    h += '<div class="disp"><b>'+esc(p.title||"Project")+' · '+esc(m.label||"Milestone")+'</b><div class="meta">Agent: '+esc(nm(fieldNames,i.inspector_id))+' · '+esc(i.progress_percent)+'% · '+esc(i.recommendation)+' · '+fmtT(i.submitted_at)+'</div><p>'+esc(i.findings)+'</p><div class="meta">Checklist: '+esc(JSON.stringify(i.checklist||{}))+'</div><div class="pics">'+links.map(u=>'<img src="'+esc(u)+'" alt="Inspection evidence" data-act="bigpic" data-src="'+esc(u)+'">').join("")+'</div><div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="approved">Approve inspection</button><button class="btn btn-red btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="rejected">Reject report</button></div></div>';
   }
   h += '</section>';
 
