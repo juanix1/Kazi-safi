@@ -1054,7 +1054,15 @@ VIEWS.admin = async () => {
 /* ================= actions (buttons) ================= */
 const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
-  async verifyPayPal() {\n    if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");\n    toast("Checking PayPal Sandbox credentials securely...");\n    const { data, error } = await sb.functions.invoke("paypal-verify", { body: {}, headers: { Authorization: "Bearer " + session.access_token } });\n    if (error) throw error;\n    if (!data || !data.ok) throw new Error((data && data.message) || (data && data.error) || "PayPal credential check failed.");\n    openModal(`<h3>PayPal Sandbox connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: Sandbox · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);\n  },\n  async registerPesapalIPN() {
+  async verifyPayPal() {
+    if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
+    toast("Checking PayPal Sandbox credentials securely...");
+    const { data, error } = await sb.functions.invoke("paypal-verify", { body: {}, headers: { Authorization: "Bearer " + session.access_token } });
+    if (error) throw error;
+    if (!data || !data.ok) throw new Error((data && data.message) || (data && data.error) || "PayPal credential check failed.");
+    openModal(`<h3>PayPal Sandbox connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: Sandbox · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);
+  },
+  async registerPesapalIPN() {
     if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
     const { data, error } = await sb.functions.invoke("pesapal-payments", {
       body: { action: "register-ipn" },
