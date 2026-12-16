@@ -178,9 +178,12 @@ create table public.visit_checkins (
   client_id uuid not null references public.profiles(id),
   fundi_id uuid not null references public.profiles(id),
   visit_pass_id uuid not null unique references public.visit_passes(id),
-  checked_in_at timestamptz not null default now()
+  checked_in_at timestamptz not null default now(),
+  used_for_milestone_id uuid references public.milestones(id),
+  used_at timestamptz
 );
 create index visit_checkins_project_time_idx on public.visit_checkins(project_id, checked_in_at desc);
+create index visit_checkins_unused_recent_idx on public.visit_checkins(project_id, fundi_id, checked_in_at desc) where used_at is null;
 
 create view public.fundi_ratings with (security_invoker = true) as
   select fundi_id, round(avg(rating)::numeric, 1) as avg_rating, count(*)::int as review_count
@@ -423,17 +426,19 @@ end $$;
 
 create or replace function public.fn_start_work(p_milestone uuid) returns void
 language plpgsql security definer set search_path = public as $function$
-declare m milestones%rowtype;
+declare m milestones%rowtype; v_checkin uuid;
 begin
   select * into m from milestones where id = p_milestone;
   if not found or not exists (select 1 from projects where id = m.project_id and fundi_id = auth.uid()) then
     raise exception 'Not your job';
   end if;
   if m.status <> 'secured' then raise exception 'Money must be secured first'; end if;
-  if not exists (
-    select 1 from visit_checkins where project_id = m.project_id and fundi_id = auth.uid()
-      and checked_in_at >= now() - interval '12 hours'
-  ) then raise exception 'Complete the QR scan and client PIN confirmation before starting work'; end if;
+  select id into v_checkin from visit_checkins
+  where project_id = m.project_id and fundi_id = auth.uid()
+    and used_at is null and checked_in_at >= now() - interval '15 minutes'
+  order by checked_in_at desc limit 1 for update;
+  if not found then raise exception 'Complete the QR scan and client PIN confirmation within 15 minutes before starting work'; end if;
+  update visit_checkins set used_for_milestone_id = m.id, used_at = now() where id = v_checkin;
   update milestones set status = 'working', updated_at = now() where id = m.id;
 end $function$;
 
