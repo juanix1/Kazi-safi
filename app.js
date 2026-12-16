@@ -727,7 +727,7 @@ VIEWS.project = async r => {
       const mp = photos.filter(x => x.milestone_id === m.id);
       let act = "";
       if (isClient) {
-        if (m.status === "unpaid" && prevDone && p.status === "hired") act = settings.demo ? `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>` : '<span class="meta">M-Pesa checkout is not active yet. Do not send money outside Kazi Safi.</span>';
+        if (m.status === "unpaid" && prevDone && p.status === "hired") act = settings.demo ? `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>` : `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay with Pesapal ${ksh(m.amount)}</button><span class="meta">Sandbox integration is being configured. Payment is not treated as safeguarded escrow.</span>`;
         else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
         else if (m.status === "delivered") act = (settings.demo ? `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">Test approval</button>` : '<span class="meta">Delivery recorded. Payout is disabled until a matching customer payment and approved payment-partner arrangement are confirmed.</span>') + ` <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
@@ -1142,13 +1142,24 @@ const ACTS = {
     if (!confirm("Cancel this project?")) return;
     return rpc("fn_cancel_project", { p_project: el.dataset.pid }).then(() => { toast("Project cancelled."); refresh(); });
   },
-  pay(el) {
+  async pay(el) {
     const d = el.dataset;
-    if (!settings.demo) { openModal(`<h3>Pay ${ksh(d.amt)}</h3><p>Real M-Pesa payments are being connected. This is not available yet.</p>`); return; }
-    openModal(`<h3>Pay ${ksh(d.amt)} <span class="badge">test mode</span></h3>
-      <p class="note">Test mode: no real money moves. In the real version, an M-Pesa prompt comes to your phone and Kazi Safi holds the money until you approve "${esc(d.label)}".</p>
-      <div class="safe-bar">Only pay through Kazi Safi. Money paid outside the app is not protected.</div>
-      <div style="margin-top:12px"><button class="btn btn-green" data-act="confirmPay" data-ms="${d.ms}">Confirm test payment</button></div>`);
+    if (settings.demo) {
+      openModal(`<h3>Pay ${ksh(d.amt)} <span class="badge">test mode</span></h3>
+        <p class="note">This legacy demo payment is simulated and does not move real money.</p>
+        <button class="btn btn-green" data-act="confirmPay" data-ms="${d.ms}">Confirm test payment</button>`);
+      return;
+    }
+    if (!session || !session.access_token) throw new Error("Please sign in again before paying.");
+    if (!confirm("Continue to Pesapal checkout for " + ksh(d.amt) + "? Do not proceed if the amount or project is incorrect.")) return;
+    toast("Creating secure Pesapal checkout...");
+    const { data, error } = await sb.functions.invoke("pesapal-payments", {
+      body: { action: "create-order", milestoneId: d.ms },
+      headers: { Authorization: "Bearer " + session.access_token }
+    });
+    if (error) throw error;
+    if (!data || !data.redirectUrl) throw new Error((data && data.error) || "Pesapal checkout could not be created.");
+    location.href = data.redirectUrl;
   },
   confirmPay(el) { return rpc("fn_demo_pay", { p_milestone: el.dataset.ms }).then(() => { closeModal(); toast("Test payment recorded. The fundi can start."); refresh(); }); },
   start(el) { return rpc("fn_start_work", { p_milestone: el.dataset.ms }).then(() => { toast("Work started."); refresh(); }); },
