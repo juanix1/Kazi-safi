@@ -60,3 +60,19 @@ Do not share your password or paste private credentials into chat.
 Payments remain in **demo mode**. Test payments only update the demo milestone ledger; no real money is held or transferred.
 
 Before enabling real payments, Kazi Safi needs a licensed payment provider, secure server-side payment confirmation/webhooks, and legal and security review for Kenya. Do not promise users that the app holds real funds until this work is completed.
+
+
+## Project Assurance — field operations
+
+The live Kazi Safi Supabase project has the Project Assurance migration applied. For a fresh compatible database, run `backend/schema.sql` first, then run `backend/project_assurance.sql` in the Supabase SQL Editor.
+
+This adds:
+- Admin-controlled field-agent activation and project assignment.
+- Private field-inspection photo storage.
+- Inspection reports linked to delivered milestones.
+- Admin review and audit records.
+- A database-level release gate: projects with milestone totals of KSh 30,000 or more cannot release a milestone until an inspection for that milestone is approved.
+
+Field agents use an existing client account that an admin activates. Agents can submit reports but cannot approve reports or release money. Admins review inspection reports; clients still approve delivered work through the existing project flow.
+
+**Important:** This is the operational inspection foundation, not real escrow. The live beta must keep real payments disabled until a licensed payment partner, server-side M-Pesa callbacks, custody/payout arrangements, and Kenyan legal/compliance review are complete.

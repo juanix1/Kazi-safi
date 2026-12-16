@@ -51,7 +51,7 @@ function applyTheme() { document.documentElement.setAttribute("data-theme", them
 function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").textContent = lang === "en" ? "SW" : "EN"; }
 
 /* ================= state ================= */
-let sb = null, session = null, me = null, myFundi = null;
+let sb = null, session = null, me = null, myFundi = null, myAgent = null;
 let settings = { demo: true, fee: 7 };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
@@ -61,10 +61,11 @@ async function rpc(name, args) { const r = await sb.rpc(name, args || {}); if (r
 const niceErr = e => (e && (e.message || e.error_description)) || String(e);
 
 async function loadMe() {
-  if (!session) { me = null; myFundi = null; return; }
+  if (!session) { me = null; myFundi = null; myAgent = null; return; }
   const p = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
-  me = p.data || null; myFundi = null;
+  me = p.data || null; myFundi = null; myAgent = null;
   if (me && me.role === "fundi") { const f = await sb.from("fundi_profiles").select("*").eq("id", me.id).maybeSingle(); myFundi = f.data || null; }
+  if (me) { const a = await sb.from("field_agents").select("*").eq("user_id", me.id).maybeSingle(); myAgent = a.data || null; }
 }
 async function loadSettings() {
   try {
@@ -94,9 +95,10 @@ function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
   if (!session) { it.push(["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
   it.push(["#/notifications", "Notifications"]);
-  if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
+  if (me && me.role === "client" && !(myAgent && myAgent.active)) it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
+  if (myAgent && myAgent.active) it.push(["#/agent", "Field Agent"]);
   it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/logout", t("Log out")]);
   return it;
 }
@@ -295,6 +297,7 @@ VIEWS.home = async () => {
     ["Compare quotes", "Review verified fundi profiles, work samples and prices."],
     ["Agree the details", "Use in-app messages to document measurements, materials, finish and delivery expectations."],
     ["Track progress", "For eligible projects, follow agreed work stages, notes and progress photos."],
+    ["Independent inspection", "Large projects may receive a Kazi Safi field-agent inspection before a milestone can be cleared."],
     ["Review the work", "Share feedback after a project is completed. Report safety concerns when needed."]];
   return `<div class="hero"><div class="wrap">
       <h1>Kazi safi, <em>pesa salama.</em></h1>
@@ -316,7 +319,7 @@ VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="
       <li><b>Account accuracy.</b> Use your own account and provide accurate profile information. Public signup cannot grant admin privileges.</li>
       <li><b>Fundi verification.</b> A verified badge means Kazi Safi reviewed submitted identity documents and work samples. It is not a guarantee of character, safety, skill or future conduct.</li>
       <li><b>Keep agreements clear.</b> Use project messages to record scope, measurements, materials, price and expected dates. Kazi Safi's message history is not a substitute for a signed contract.</li>
-      <li><b>Project tracking.</b> Progress stages and photos record work updates; they are not GPS tracking, independent inspection or proof of quality.</li>
+      <li><b>Project tracking and inspections.</b> Progress stages and photos record work updates. Large projects may receive a field-agent inspection before a milestone is cleared. Reports are observations, not a warranty, guarantee of quality or substitute for the client checking the work.</li>
       <li><b>Safety and reporting.</b> Stop an unsafe interaction, preserve relevant evidence and submit a report. For immediate danger contact emergency services or the police. Reporting does not guarantee a particular outcome.</li>
       <li><b>Privacy.</b> Identity documents are restricted to the submitting fundi and authorised administrators. We must publish a reviewed privacy notice and retention/deletion process before collecting identity documents at scale.</li>
       <li><b>Reviews.</b> Reviews are limited to participants in completed projects. Do not submit fake, threatening, discriminatory or private personal information.</li>
@@ -333,16 +336,17 @@ VIEWS.privacy = async () => page(`<h2>Privacy notice</h2><p class="sub">How Kazi
     <ul>
       <li>Account details such as your name, email, phone number, role and service area.</li>
       <li>Fundi profile information, skills, experience, profile photos and work samples.</li>
-      <li>Project details, quotes, messages, stage updates, progress photos, reviews and safety reports.</li>
+      <li>Project details, quotes, messages, stage updates, progress photos, field-agent inspection photographs, checklists, findings, reviews and safety reports.</li>
       <li>For fundi verification, legal name, national ID number and images of both sides of the ID document.</li>
       <li>Visit check-in records used for the one-time QR/PIN process.</li>
     </ul>
     <h3 style="margin-top:14px">Why we use it</h3>
-    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, support safety reports, send notifications and investigate disputes or misuse.</p>
+    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, document field inspections, support safety reports, send notifications and investigate disputes or misuse.</p>
     <h3 style="margin-top:14px">Who can see it</h3>
     <ul>
       <li>Public visitors can see published fundi profile information, work samples and reviews.</li>
-      <li>Project participants can see information shared in their project, including agreed updates and messages.</li>
+      <li>Project participants can see information shared in their project, including agreed updates, messages and field-inspection reports.</li>
+      <li>Assigned field agents can see only the projects assigned to them and the inspection evidence they submit. Authorised administrators can review those reports.</li>
       <li>National ID details and ID images are stored in a private bucket and are intended to be accessible only to the submitting fundi and authorised Kazi Safi administrators. They are not part of the public profile.</li>
       <li>Hosting and database providers process information to operate the service. Kazi Safi does not publish ID documents or sell them.</li>
     </ul>
@@ -597,6 +601,37 @@ VIEWS.projects = async () => {
       : `<p class="empty">${me.role === "client" ? 'No projects yet. <a href="#/post">Post your first job</a>.' : 'No jobs yet. Send quotes on the <a href="#/jobs">Job board</a>.'}</p>`}`);
 };
 
+
+/* ---------- field agent operations ---------- */
+VIEWS.agent = async () => {
+  if (!session) return loginPrompt();
+  if (!myAgent || !myAgent.active) return page('<div class="warnbox">This account is not an active Kazi Safi field agent. Contact an administrator if you believe this is a mistake.</div>');
+  const assignments = await db(sb.from("field_agent_assignments").select("*").eq("agent_id", me.id).eq("status", "assigned").order("created_at", { ascending: false }));
+  const ids = assignments.map(a => a.project_id);
+  const [projects, milestones, inspections] = await Promise.all([
+    ids.length ? db(sb.from("projects").select("*").in("id", ids)) : [],
+    ids.length ? db(sb.from("milestones").select("*").in("project_id", ids).order("idx")) : [],
+    ids.length ? db(sb.from("field_inspections").select("*").in("project_id", ids).order("submitted_at", { ascending: false })) : []
+  ]);
+  let h = '<h2>Field Agent Workspace</h2><p class="sub">Inspect assigned projects, record what you see and submit evidence. You cannot approve payments or release money.</p>';
+  h += '<div class="warnbox">Only inspect the assigned project and milestone. Obtain permission before taking photographs, avoid capturing unrelated people or private documents, and report concerns honestly.</div>';
+  if (!assignments.length) h += '<p class="empty">No active inspections assigned to you yet.</p>';
+  for (const a of assignments) {
+    const p = projects.find(x => x.id === a.project_id) || {};
+    const pms = milestones.filter(x => x.project_id === a.project_id);
+    const delivered = pms.filter(x => x.status === "delivered");
+    const reports = inspections.filter(x => x.assignment_id === a.id);
+    h += '<div class="panel" style="margin-top:12px"><h3>'+esc(p.title || "Assigned project")+'</h3><div class="meta">'+esc(p.area || "")+' · '+ksh(p.budget || 0)+' · '+esc(p.category || "")+'</div>';
+    h += '<p class="note">'+esc(a.assignment_note || "Please inspect the completed milestone and submit a factual report.")+'</p>';
+    h += reports.length ? '<h4>Previous inspection reports</h4>'+reports.map(x=>'<div class="rv"><b>'+esc(x.status)+'</b> · '+esc(x.progress_percent)+'% · '+esc(x.recommendation)+'<div class="meta">'+fmtT(x.submitted_at)+' · '+esc(x.findings)+'</div></div>').join("") : "";
+    if (delivered.length) {
+      h += '<form data-form="agentInspection" data-assignment="'+a.id+'" data-project="'+a.project_id+'" class="panel" style="margin-top:10px"><h4>Submit milestone inspection</h4><label>Milestone</label><select name="milestone" required>'+delivered.map(m=>'<option value="'+m.id+'">'+esc(m.label)+' · '+ksh(m.amount)+'</option>').join("")+'</select><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity" required> Fundi identity matched the assigned profile</label><label><input type="checkbox" name="scope" required> Work matches the agreed scope</label><label><input type="checkbox" name="materials" required> Materials match the agreement</label><label><input type="checkbox" name="workmanship" required> Workmanship and finish checked</label><label><input type="checkbox" name="site" required> Site condition and safety checked</label></div><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="hold">Hold — needs further review</option><option value="rework">Rework — corrections needed</option></select><label>Findings (10–2,000 characters)</label><textarea name="findings" required minlength="10" maxlength="2000" placeholder="Describe what you personally checked, what is complete and any issues."></textarea><label>Inspection photographs (at least one)</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><p class="note">Upload clear photos of the work and relevant details. Do not photograph national IDs.</p><button class="btn btn-green" type="submit">Submit inspection report</button></form>';
+    } else h += '<p class="note">No delivered milestone is waiting for inspection. The fundi must mark a milestone delivered first.</p>';
+    h += '</div>';
+  }
+  return page(h);
+};
+
 /* ---------- one project ---------- */
 VIEWS.project = async r => {
   if (!session) return loginPrompt();
@@ -604,7 +639,7 @@ VIEWS.project = async r => {
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
-  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity] = await Promise.all([
+  const [ms, photos, bids, disputes, rev, clientRev, stages, stagePhotos, stageActivity, activity, fieldInspections] = await Promise.all([
     db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("bids").select("*").eq("project_id", p.id)),
@@ -614,7 +649,8 @@ VIEWS.project = async r => {
     db(sb.from("project_stages").select("*").eq("project_id", p.id).order("idx")),
     db(sb.from("stage_photos").select("*").eq("project_id", p.id).order("created_at")),
     db(sb.from("stage_activity").select("*").eq("project_id", p.id).order("created_at")),
-    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100))
+    db(sb.from("project_activity").select("*").eq("project_id", p.id).order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("field_inspections").select("*").eq("project_id", p.id).order("submitted_at", { ascending: false }))
   ]);
   const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
   const signed = await signedMap(photos.map(x => x.path));
@@ -728,6 +764,18 @@ VIEWS.project = async r => {
   }
   h += '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3><p class="sub">A record of project updates and messages. Private chat content is not copied into this history.</p>' +
     (activity.length ? '<div class="timeline">' + activity.map(ev => '<div class="mrow"><b>' + esc(ev.event_type.replace(/_/g, ' ')) + '</b><div class="meta">' + esc(ev.summary) + ' · ' + fmtT(ev.created_at) + '</div></div>').join('') + '</div>' : '<p class="meta">No activity recorded yet.</p>') + '</section>';
+
+
+  if (fieldInspections.length) {
+    h += '<section class="panel" style="margin-top:14px"><h3>Kazi Safi field inspection reports</h3><p class="sub">Independent site observations. The report does not replace your own review or guarantee the work.</p>';
+    for (const ins of fieldInspections) {
+      const reportPhotos=[];
+      for (const path of (ins.evidence_paths||[])) { const u=await sb.storage.from("field-inspections").createSignedUrl(path,300); if(u.data&&u.data.signedUrl) reportPhotos.push(u.data.signedUrl); }
+      const checks=ins.checklist||{};
+      h += '<div class="rv"><b>'+esc(ins.status)+'</b> · '+esc(ins.progress_percent)+'% · '+esc(ins.recommendation)+'<div class="meta">Inspection submitted '+fmtT(ins.submitted_at)+'</div><p>'+esc(ins.findings)+'</p><div class="meta">Identity: '+(checks.identity_matched?'Checked':'Not checked')+' · Scope: '+(checks.scope_matches?'Checked':'Not checked')+' · Materials: '+(checks.materials_match?'Checked':'Not checked')+' · Workmanship: '+(checks.workmanship_checked?'Checked':'Not checked')+' · Site safety: '+(checks.site_safety_checked?'Checked':'Not checked')+'</div><div class="pics">'+reportPhotos.map(u=>'<img src="'+esc(u)+'" alt="Field inspection evidence" data-act="bigpic" data-src="'+esc(u)+'">').join("")+'</div>'+(ins.review_note?'<p class="note">Review note: '+esc(ins.review_note)+'</p>':'')+'</div>';
+    }
+    h += '</section>';
+  }
 
   if (p.tracking_level === "large" && p.status === "hired") {
     afterRender = () => { pollTimer = setInterval(() => refresh().catch(() => {}), 15000); };
@@ -864,6 +912,27 @@ VIEWS.admin = async () => {
     ]);
     identityLinks[doc.fundi_id] = { front: front.data && front.data.signedUrl, back: back.data && back.data.signedUrl };
   }
+
+  const [fieldAgents, allProfiles, largeProjects, fieldAssignments, pendingInspections] = await Promise.all([
+    db(sb.from("field_agents").select("*").order("created_at", { ascending: false })),
+    db(sb.from("profiles").select("id,full_name,role,area").order("full_name")),
+    db(sb.from("projects").select("id,title,budget,area,status").eq("status","hired").order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("field_agent_assignments").select("*").order("created_at", { ascending: false }).limit(150)),
+    db(sb.from("field_inspections").select("*").eq("status","submitted").order("submitted_at", { ascending: false }).limit(100))
+  ]);
+  const hiredProjectIds = largeProjects.map(p=>p.id);
+  const hiredMilestones = hiredProjectIds.length ? await db(sb.from("milestones").select("project_id,amount").in("project_id",hiredProjectIds)) : [];
+  const totalsByProject = {};
+  hiredMilestones.forEach(m=>{totalsByProject[m.project_id]=(totalsByProject[m.project_id]||0)+Number(m.amount||0);});
+  largeProjects.splice(0,largeProjects.length,...largeProjects.filter(p=>(totalsByProject[p.id]||p.budget)>=30000));
+  const activeAgentIds = fieldAgents.filter(a=>a.active).map(a=>a.user_id);
+  const candidateProfiles = allProfiles.filter(x=>x.role==="client" && !fieldAgents.some(a=>a.user_id===x.id));
+  const fieldNames = await namesFor([...fieldAgents.map(a=>a.user_id),...pendingInspections.map(i=>i.inspector_id)]);
+  const fieldProjectIds = [...new Set([...fieldAssignments.map(a=>a.project_id),...pendingInspections.map(i=>i.project_id)])];
+  const fieldProjects = fieldProjectIds.length ? await db(sb.from("projects").select("id,title,budget,area").in("id",fieldProjectIds)) : [];
+  const fieldMilestoneIds = [...new Set(pendingInspections.map(i=>i.milestone_id))];
+  const fieldMilestones = fieldMilestoneIds.length ? await db(sb.from("milestones").select("id,label,amount").in("id",fieldMilestoneIds)) : [];
+
   const overdue = delivered.filter(m => Date.now() - new Date(m.updated_at).getTime() > 3 * 864e5);
   const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id), ...heldMilestones.map(m => m.project_id)])];
   const projs = pids.length ? await db(sb.from("projects").select("*").in("id", pids)) : [];
@@ -923,6 +992,27 @@ VIEWS.admin = async () => {
       ${(f.bio ? '<p class="meta" style="margin-top:6px">' + esc(f.bio) + '</p>' : '') + (f.photos.length ? '<div class="pics" style="margin-top:6px">' + f.photos.slice(0, 6).map(p => '<img src="' + esc(p.url) + '" alt="" data-act="bigpic" data-src="' + esc(p.url) + '">' ).join('') + '</div>' : '<p class="meta">No photos uploaded.</p>')}
       <div class="actions" style="margin-top:8px">${f.status !== "verified" ? (canVerify ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<span class="note">Approved ID documents, a profile photo and at least one work photo are required before verification.</span>`) : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
       ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
+
+  h += '<section id="admin-field-ops"><h3 style="margin:18px 0 8px">Kazi Safi Project Assurance — Field Operations</h3><p class="note">Large projects (KSh 30,000+) require an approved field inspection for each milestone before release. Agents report evidence; only admins review reports. This does not activate or represent real payment custody.</p>';
+  h += '<div class="panel"><h4>Register a field agent</h4><p class="note">Only activate a person after you have personally checked their identity, profile photograph and phone contact. This approval is recorded in the admin audit log.</p>';
+  h += candidateProfiles.length ? '<form data-form="fieldAgentEnroll"><label>Existing client account</label><select name="user_id" required>'+candidateProfiles.map(x=>'<option value="'+x.id+'">'+esc(x.full_name)+' · '+esc(x.area||"Area not set")+'</option>').join("")+'</select><label>Service areas (comma separated)</label><input name="areas" placeholder="Ruiru, Juja, Thika"><button class="btn btn-green" type="submit">Activate as field agent</button></form>' : '<p class="empty">No eligible client accounts available to register. Create a normal account for the person first.</p>';
+  h += '</div>';
+  h += '<div class="panel" style="margin-top:10px"><h4>Assign an agent to a large project</h4>';
+  h += largeProjects.length && activeAgentIds.length ? '<form data-form="fieldAgentAssign"><label>Project</label><select name="project_id" required>'+largeProjects.map(p=>'<option value="'+p.id+'">'+esc(p.title)+' · '+esc(p.area)+' · '+ksh(p.budget)+'</option>').join("")+'</select><label>Field agent</label><select name="agent_id" required>'+fieldAgents.filter(a=>a.active).map(a=>'<option value="'+a.user_id+'">'+esc(nm(fieldNames,a.user_id))+' · '+esc((a.service_areas||[]).join(", "))+'</option>').join("")+'</select><label>Instructions (optional)</label><input name="note" placeholder="Inspect the completed furniture and agreed materials"><button class="btn btn-green" type="submit">Assign field agent</button></form>' : '<p class="empty">You need an active field agent and an awarded project of at least KSh 30,000 to make an assignment.</p>';
+  h += '</div><h4 style="margin-top:14px">Registered field agents ('+fieldAgents.length+')</h4>';
+  h += fieldAgents.length ? fieldAgents.map(a=>'<div class="proj"><b>'+esc(nm(fieldNames,a.user_id))+'</b> <span class="badge '+(a.active?'ok':'bad')+'">'+(a.active?'Active':'Inactive')+'</span><div class="meta">Areas: '+esc((a.service_areas||[]).join(", ")||"Not specified")+'</div><button class="btn btn-ghost btn-sm" data-act="fieldAgentToggle" data-user="'+a.user_id+'" data-active="'+a.active+'">'+(a.active?'Deactivate agent':'Reactivate agent')+'</button></div>').join("") : '<p class="empty">No field agents registered yet.</p>';
+  h += '<h4 style="margin-top:14px">Recent assignments ('+fieldAssignments.length+')</h4>';
+  h += fieldAssignments.length ? fieldAssignments.slice(0,30).map(a=>{const p=fieldProjects.find(x=>x.id===a.project_id)||{};return '<div class="rv"><b>'+esc(p.title||"Project")+'</b> · '+esc(nm(fieldNames,a.agent_id))+' · '+esc(a.status)+'<div class="meta">'+esc(p.area||"")+' · '+fmtT(a.created_at)+'</div></div>';}).join("") : '<p class="empty">No field assignments yet.</p>';
+  h += '<h4 style="margin-top:14px">Inspection reports awaiting admin review ('+pendingInspections.length+')</h4>';
+  if (!pendingInspections.length) h += '<p class="empty">No inspection reports awaiting review.</p>';
+  for (const i of pendingInspections) {
+    const p=fieldProjects.find(x=>x.id===i.project_id)||{}, m=fieldMilestones.find(x=>x.id===i.milestone_id)||{};
+    const links=[];
+    for (const path of (i.evidence_paths||[])) { const u=await sb.storage.from("field-inspections").createSignedUrl(path,300); if(u.data&&u.data.signedUrl) links.push(u.data.signedUrl); }
+    h += '<div class="disp"><b>'+esc(p.title||"Project")+' · '+esc(m.label||"Milestone")+'</b><div class="meta">Agent: '+esc(nm(fieldNames,i.inspector_id))+' · '+esc(i.progress_percent)+'% · '+esc(i.recommendation)+' · '+fmtT(i.submitted_at)+'</div><p>'+esc(i.findings)+'</p><div class="meta">Checklist: '+esc(JSON.stringify(i.checklist||{}))+'</div><div class="pics">'+links.map(u=>'<img src="'+esc(u)+'" alt="Inspection evidence" data-act="bigpic" data-src="'+esc(u)+'">').join("")+'</div><div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="approved">Approve inspection</button><button class="btn btn-red btn-sm" data-act="fieldInspectionReview" data-inspection="'+i.id+'" data-decision="rejected">Reject report</button></div></div>';
+  }
+  h += '</section>';
+
   h += `<section id="admin-audit"><h3 style="margin:16px 0 8px">Sensitive admin action history</h3><p class="note">Records role changes, fundi verification decisions, identity review status, dispute outcomes and payout status changes. Identity numbers and ID images are never copied here.</p>`;
   if (!auditLogs.length) h += '<p class="empty">No sensitive admin actions recorded yet.</p>';
   else {
@@ -941,6 +1031,20 @@ const ACTS = {
     if (!confirm("Update this safety report to " + el.dataset.status + "?")) return;
     await rpc("fn_admin_update_safety_report", { p_report: el.dataset.report, p_status: el.dataset.status, p_note: note });
     toast("Safety report updated."); refresh();
+  },
+  async fieldAgentToggle(el) {
+    const active = el.dataset.active === "true";
+    if (!confirm((active ? "Deactivate" : "Reactivate") + " this field agent?")) return;
+    await rpc("fn_admin_set_field_agent", { p_user: el.dataset.user, p_active: !active, p_areas: [] });
+    toast(active ? "Field agent deactivated." : "Field agent reactivated."); refresh();
+  },
+  async fieldInspectionReview(el) {
+    const decision = el.dataset.decision;
+    const note = decision === "rejected" ? (prompt("Explain what needs correction (required):") || "") : "";
+    if (decision === "rejected" && !note.trim()) return;
+    if (!confirm(decision === "approved" ? "Approve this field inspection? The report must show full completion and recommend approval." : "Reject this inspection report?")) return;
+    await rpc("fn_admin_review_field_inspection", { p_inspection: el.dataset.inspection, p_decision: decision, p_note: note });
+    toast("Inspection review saved."); refresh();
   },
   async identityReview(el) {
     const decision = el.dataset.decision;
@@ -1101,6 +1205,35 @@ const ACTS = {
 const normPhone = s => { s = String(s || "").replace(/[\s\-().]/g, ""); if (s.startsWith("+")) s = s.slice(1); if (s.startsWith("0")) s = "254" + s.slice(1); return s; };
 const validPhone = s => /^254[17]\d{8}$/.test(s);
 const FORMS = {
+  async fieldAgentEnroll(f) {
+    if (!me || me.role !== "admin") throw new Error("Admins only.");
+    const d=new FormData(f);
+    const areas=String(d.get("areas")||"").split(",").map(x=>x.trim()).filter(Boolean);
+    await rpc("fn_admin_set_field_agent",{p_user:d.get("user_id"),p_active:true,p_areas:areas});
+    toast("Field agent activated."); refresh();
+  },
+  async fieldAgentAssign(f) {
+    if (!me || me.role !== "admin") throw new Error("Admins only.");
+    const d=new FormData(f);
+    await rpc("fn_admin_assign_field_agent",{p_project:d.get("project_id"),p_agent:d.get("agent_id"),p_note:String(d.get("note")||"").trim()});
+    toast("Field agent assigned."); refresh();
+  },
+  async agentInspection(f) {
+    if (!myAgent || !myAgent.active) throw new Error("Active field agent access required.");
+    const d=new FormData(f), files=Array.from(d.getAll("evidence")).filter(x=>x instanceof File && x.size);
+    if (!files.length) throw new Error("Upload at least one inspection photo.");
+    if (files.length>8) throw new Error("Upload no more than 8 photos per inspection.");
+    const project=f.dataset.project, paths=[];
+    for (let i=0;i<files.length;i++) {
+      if (!["image/jpeg","image/png","image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
+      const blob=await compress(files[i],1400,0.82);
+      const path=me.id+"/"+project+"/"+Date.now()+"-"+i+".jpg";
+      await upload("field-inspections",path,blob,"image/jpeg"); paths.push(path);
+    }
+    const checklist={identity_matched:d.get("identity")==="on",scope_matches:d.get("scope")==="on",materials_match:d.get("materials")==="on",workmanship_checked:d.get("workmanship")==="on",site_safety_checked:d.get("site")==="on"};
+    await rpc("fn_agent_submit_inspection",{p_assignment:f.dataset.assignment,p_milestone:d.get("milestone"),p_progress:parseInt(d.get("progress"),10),p_checklist:checklist,p_findings:String(d.get("findings")||"").trim(),p_recommendation:d.get("recommendation"),p_evidence_paths:paths});
+    toast("Inspection report submitted for admin review."); refresh();
+  },
   async login(f) {
     const d = new FormData(f);
     const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
