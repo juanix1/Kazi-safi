@@ -752,15 +752,16 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
-  const [fundis, disputes, delivered, ledger] = await Promise.all([
+  const [fundis, disputes, delivered, heldMilestones, ledger] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
     db(sb.from("milestones").select("*").eq("status", "delivered")),
+    db(sb.from("milestones").select("*").in("status", ["secured", "working", "delivered", "disputed"]).order("updated_at", { ascending: false })),
     db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300))
   ]);
   const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
   const overdue = delivered.filter(m => Date.now() - new Date(m.updated_at).getTime() > 3 * 864e5);
-  const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id)])];
+  const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id), ...heldMilestones.map(m => m.project_id)])];
   const projs = pids.length ? await db(sb.from("projects").select("*").in("id", pids)) : [];
   const dms = disputes.length ? await db(sb.from("milestones").select("*").in("id", disputes.map(d => d.milestone_id))) : [];
   const names = await namesFor([...projs.map(p => p.client_id), ...projs.map(p => p.fundi_id), ...ledger.map(l => l.fundi_id)]);
@@ -772,10 +773,12 @@ VIEWS.admin = async () => {
   const due = ledger.filter(l => l.type === "release_out" && l.payout_status === "pending");
 
   let h = `<h2>${t("Admin")}</h2><div class="stats">
-    <div class="stat"><b>${ksh(held)}</b><span>Money being held</span></div><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
-    <div class="stat"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send</span></div><div class="stat"><b>${disputes.length}</b><span>Open disputes</span></div></div>`;
+    <a class="stat" href="#admin-held" style="text-decoration:none;color:inherit"><b>${ksh(held)}</b><span>Money being held · View</span></a><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
+    <a class="stat" href="#admin-payouts" style="text-decoration:none;color:inherit"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></a><a class="stat" href="#admin-disputes" style="text-decoration:none;color:inherit"><b>${disputes.length}</b><span>Open disputes · View</span></a></div>`;
 
-  h += `<h3 style="margin:16px 0 8px">Open disputes</h3>`;
+  h += `<section id="admin-held"><h3 style="margin:16px 0 8px">Money being held — project payments</h3>`;
+  h += heldMilestones.length ? heldMilestones.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)} <span class="badge">${esc(m.status)}</span><div class="meta">${p.id ? `<a href="#/project/${p.id}">Open project</a> · ` : ""}${fmtT(m.updated_at)}</div></div>`; }).join("") : '<p class="empty">No project payments are currently held.</p>';
+  h += `</section><section id="admin-disputes"><h3 style="margin:16px 0 8px">Open disputes</h3>`;
   if (!disputes.length) h += '<p class="empty">No open disputes.</p>';
   for (const d of disputes) {
     const p = projs.find(x => x.id === d.project_id) || {}, m = dms.find(x => x.id === d.milestone_id) || {};
@@ -791,11 +794,11 @@ VIEWS.admin = async () => {
   h += overdue.length ? overdue.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)}
       <div class="meta">Delivered ${fmtT(m.updated_at)} &middot; Client: ${esc(nm(names, p.client_id))}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="adminRelease" data-ms="${m.id}">Release to fundi</button></div></div>`; }).join("") : '<p class="empty">Nothing waiting.</p>';
 
-  h += `<h3 style="margin:16px 0 8px">Payouts to send to fundis</h3>`;
+  h += `<section id="admin-payouts"><h3 style="margin:16px 0 8px">Payouts to send to fundis</h3>`;
   h += due.length ? `<p class="note">Send each amount to the fundi's M-Pesa number, then tap Mark as paid.</p>` + due.map(l => { const pv = priv.find(x => x.id === l.fundi_id) || {}; return `<div class="proj"><b>${esc(nm(names, l.fundi_id))}</b> &middot; send <b>${ksh(l.net)}</b> to ${esc(pv.mpesa_number || pv.phone || "no number")}
       <div class="meta">Gross ${ksh(l.gross)}, fee ${ksh(l.fee)} &middot; ${fmtT(l.created_at)}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="markPaid" data-l="${l.id}">Mark as paid</button></div></div>`; }).join("") : '<p class="empty">No payouts waiting.</p>';
 
-  h += `<h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
+  h += `</section><h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
   h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; const canVerify = !!f.avatar && f.photos.length > 0; return `<div class="proj"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
       <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
       ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
