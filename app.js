@@ -602,7 +602,7 @@ VIEWS.project = async r => {
   if (p.status === "open" && myBid && !isClient) h += `<div class="safe-bar" style="margin-top:12px">Your quote: <b>${ksh(myBid.price)}</b> (${esc(myBid.status)}). The client will pick a fundi.</div>`;
 
   if (p.tracking_level === "large" && p.status === "hired") {
-    const lockedPlan = stages.some(s => ["approved","in_progress","completed"].includes(s.status));
+    const lockedPlan = stages.some(s => ["in_progress","completed"].includes(s.status));
     h += '<section style="padding:18px 0"><h3>Detailed project progress</h3><p class="sub">The fundi proposes the construction stages. You review the plan, then follow progress photos and updates as each stage is completed.</p><div class="panel">';
     if (!stages.length) h += '<p class="meta">The fundi has not proposed the project stages yet.</p>';
     stages.forEach((stage, index) => {
