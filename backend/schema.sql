@@ -318,12 +318,14 @@ begin
 end $$;
 
 create or replace function public.fn_submit_bid(p_project uuid, p_price int, p_message text) returns uuid
-language plpgsql security definer set search_path = public as $$
+language plpgsql security definer set search_path = public as $
 declare v_id uuid;
 begin
-  if not exists (select 1 from fundi_profiles where id = auth.uid() and status in ('pending','verified')) then
-    raise exception 'Only fundis can send quotes';
-  end if;
+  if not exists (
+    select 1 from fundi_profiles f join profiles p on p.id = f.id
+    where f.id = auth.uid() and f.status = 'verified' and p.avatar_path is not null
+      and exists (select 1 from fundi_photos ph where ph.fundi_id = f.id)
+  ) then raise exception 'Only fully verified fundis with a profile photo and work portfolio can send quotes'; end if;
   if not exists (select 1 from projects where id = p_project and status = 'open') then
     raise exception 'This project is not open';
   end if;
@@ -331,7 +333,7 @@ begin
   on conflict (project_id, fundi_id) do update set price = excluded.price, message = excluded.message
   returning id into v_id;
   return v_id;
-end $$;
+end $;
 
 create or replace function public.fn_accept_bid(p_bid uuid) returns void
 language plpgsql security definer set search_path = public as $$
@@ -478,11 +480,18 @@ begin
 end $$;
 
 create or replace function public.fn_set_fundi_status(p_fundi uuid, p_status text, p_id_checked boolean, p_work_reviewed boolean)
-returns void language plpgsql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public as $
 begin
   if not public.is_admin() then raise exception 'Admins only'; end if;
-  update fundi_profiles set status = p_status, id_checked = p_id_checked, work_reviewed = p_work_reviewed where id = p_fundi;
-end $$;
+  if p_status not in ('pending','verified','rejected') then raise exception 'Invalid fundi status'; end if;
+  if p_status = 'verified' then
+    if not coalesce(p_id_checked, false) or not coalesce(p_work_reviewed, false) then raise exception 'Identity and work checks must both be completed'; end if;
+    if not exists (select 1 from profiles where id = p_fundi and avatar_path is not null) then raise exception 'A profile photograph is required before verification'; end if;
+    if not exists (select 1 from fundi_photos where fundi_id = p_fundi) then raise exception 'At least one work photograph is required before verification'; end if;
+  end if;
+  update fundi_profiles set status = p_status, id_checked = coalesce(p_id_checked,false), work_reviewed = coalesce(p_work_reviewed,false) where id = p_fundi;
+  if not found then raise exception 'Fundi profile not found'; end if;
+end $;
 
 -- admin: release money when the client stayed silent for 3 days after delivery
 create or replace function public.fn_admin_release(p_milestone uuid) returns void
