@@ -92,12 +92,12 @@ function noProfile() {
 
 function navItems() {
   const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
-  if (!session) { it.push(["#/rules", t("Rules")], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  if (!session) { it.push(["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
   it.push(["#/notifications", "Notifications"]);
   if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
   if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
   if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
-  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/help", "Help Centre"], ["#/logout", t("Log out")]);
+  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/privacy", "Privacy"], ["#/help", "Help Centre"], ["#/logout", t("Log out")]);
   return it;
 }
 function updateChrome() {
@@ -326,6 +326,34 @@ VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="
     <p class="note">These rules are a working draft, not legal advice. A Kenyan lawyer and a data-protection professional must review the final terms and privacy notice before the platform handles real payments or identity checks at scale.</p>
   </div>`);
 
+VIEWS.privacy = async () => page(`<h2>Privacy notice</h2><p class="sub">How Kazi Safi handles personal information during the beta.</p>
+  <div class="panel rules">
+    <div class="warnbox"><b>Beta privacy notice — legal review pending.</b> This is an interim explanation, not a substitute for a Kenyan privacy-law review. The retention schedule and data-subject request process must be formally approved before the service scales up.</div>
+    <h3>Information we collect</h3>
+    <ul>
+      <li>Account details such as your name, email, phone number, role and service area.</li>
+      <li>Fundi profile information, skills, experience, profile photos and work samples.</li>
+      <li>Project details, quotes, messages, stage updates, progress photos, reviews and safety reports.</li>
+      <li>For fundi verification, legal name, national ID number and images of both sides of the ID document.</li>
+      <li>Visit check-in records used for the one-time QR/PIN process.</li>
+    </ul>
+    <h3 style="margin-top:14px">Why we use it</h3>
+    <p>To create and secure accounts, show relevant fundis to clients, manage quotes and projects, verify fundi identity, support safety reports, send notifications and investigate disputes or misuse.</p>
+    <h3 style="margin-top:14px">Who can see it</h3>
+    <ul>
+      <li>Public visitors can see published fundi profile information, work samples and reviews.</li>
+      <li>Project participants can see information shared in their project, including agreed updates and messages.</li>
+      <li>National ID details and ID images are stored in a private bucket and are intended to be accessible only to the submitting fundi and authorised Kazi Safi administrators. They are not part of the public profile.</li>
+      <li>Hosting and database providers process information to operate the service. Kazi Safi does not publish ID documents or sell them.</li>
+    </ul>
+    <h3 style="margin-top:14px">Storage, retention and your choices</h3>
+    <p>The database is currently hosted in Supabase's Ireland (eu-west-1) region. This means some information is processed outside Kenya. The beta does not yet publish a fixed retention period for identity documents or an automated deletion schedule. Do not submit an ID document unless you understand this limitation. We must finalise retention, deletion and cross-border transfer arrangements with a Kenyan data-protection adviser before scaling identity verification.</p>
+    <p>You may request access to, correction of or deletion of your account information by emailing <a href="mailto:juliasodhisla1@gmail.com">juliasodhisla1@gmail.com</a>. Requests may be limited where records must be retained for a lawful safety, fraud or dispute investigation.</p>
+    <h3 style="margin-top:14px">Security and changes</h3>
+    <p>We use access controls and private storage for identity documents, but no online service can promise absolute security. We will update this notice when the beta's data practices change. Please do not send passwords or payment-card details in messages or safety reports.</p>
+    <p class="note">This interim notice is not legal advice. See <a href="#/rules">Rules and regulations</a>. For commercial launch, the operator must confirm the data controller details, lawful bases, retention periods, processor contracts, cross-border safeguards and statutory rights in a lawyer-reviewed notice.</p>
+  </div>`);
+ 
 VIEWS.help = async () => page(`<h2>Help Centre</h2><p class="sub">Practical guidance for using Kazi Safi safely.</p>
   <div class="panel rules"><h3>Finding and choosing a fundi</h3><ol>
     <li>Review the fundi profile photo, verified badge, work samples and available reviews.</li>
@@ -383,7 +411,7 @@ VIEWS.signup = async r => {
         <label for="bio">About your work</label><textarea id="bio" name="bio" placeholder="e.g. 8 years making beds and wardrobes in solid cypress and mvule"></textarea>
         <p class="note">After signing up you can add photos of your past work. Your profile is shown as "Verification pending" until Kazi Safi checks your ID and work.</p>
       </div>
-      <label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="#/rules" target="_blank">rules and regulations</a>. I understand that money paid outside Kazi Safi is not protected and Kazi Safi is not accountable for it.</span></label>
+      <label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="#/rules" target="_blank">rules and regulations</a> and have read the <a href="#/privacy" target="_blank">privacy notice</a>. I understand that money paid outside Kazi Safi is not protected and Kazi Safi is not accountable for it.</span></label>
       <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Sign up")}</button></div>
     </form><p class="note">Already have an account? <a href="#/login">${t("Log in")}</a></p></div>`);
 };
