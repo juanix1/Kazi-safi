@@ -224,3 +224,40 @@ using (bucket_id='field-inspections' and (
   or exists(select 1 from public.projects p where p.id=((storage.foldername(name))[2])::uuid
     and (p.client_id=(select auth.uid()) or p.fundi_id=(select auth.uid())))
 ));
+
+
+-- Final hardening applied after the initial migration.
+create or replace function public.fn_admin_review_field_inspection(p_inspection uuid,p_decision text,p_note text default null)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare i public.field_inspections%rowtype;
+begin
+  if auth.uid() is null or not public.is_admin() then raise exception 'Admins only'; end if;
+  if p_decision not in ('approved','rejected') then raise exception 'Decision must be approved or rejected'; end if;
+  select * into i from public.field_inspections where id=p_inspection for update;
+  if not found or i.status<>'submitted' then raise exception 'Inspection is not awaiting review'; end if;
+  if p_decision='approved' and (
+    i.recommendation<>'approve' or i.progress_percent<>100
+    or not (i.checklist @> '{"identity_matched":true,"scope_matches":true,"materials_match":true,"workmanship_checked":true,"site_safety_checked":true}'::jsonb)
+  ) then raise exception 'Approval requires full completion and every inspection checklist item checked'; end if;
+  update public.field_inspections set status=p_decision,reviewed_by=auth.uid(),reviewed_at=now(),review_note=nullif(trim(coalesce(p_note,'')),'') where id=i.id;
+  insert into public.admin_audit_logs(actor_id,action,entity_type,entity_id,before_state,after_state)
+    values(auth.uid(),'field_inspection_'||p_decision,'field_inspection',i.id,jsonb_build_object('status',i.status),jsonb_build_object('status',p_decision,'project_id',i.project_id,'milestone_id',i.milestone_id,'inspector_id',i.inspector_id));
+  insert into public.notifications(user_id,project_id,type,title,body)
+    select p.fundi_id,i.project_id,'field_inspection_review','Field inspection reviewed',
+      case when p_decision='approved' then 'The field inspection was approved.' else 'The field inspection was not approved. Check the project report.' end
+    from public.projects p where p.id=i.project_id and p.fundi_id is not null;
+end $$;
+
+drop policy if exists field_inspection_upload on storage.objects;
+create policy field_inspection_upload on storage.objects for insert to authenticated
+with check (
+  bucket_id='field-inspections'
+  and (storage.foldername(name))[1]=(select auth.uid())::text
+  and (storage.foldername(name))[2] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  and exists(
+    select 1 from public.field_agents a
+    join public.field_agent_assignments fa on fa.agent_id=a.user_id
+    where a.user_id=(select auth.uid()) and a.active and fa.status='assigned'
+      and fa.project_id=((storage.foldername(name))[2])::uuid
+  )
+);
