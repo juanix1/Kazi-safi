@@ -975,7 +975,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Pesapal payment connection</h3><p class="note">Connect the Pesapal sandbox notification URL after adding the sandbox Consumer Key and Secret to Supabase Edge Function Secrets. This does not activate escrow or real payouts.</p><button class="btn btn-green btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></section>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal Sandbox checks credentials only; it does not create or charge a payment. Live payments and custody remain disabled.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal Sandbox credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal sandbox notification URL after configuring its credentials.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
 
   h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
@@ -1054,7 +1054,7 @@ VIEWS.admin = async () => {
 /* ================= actions (buttons) ================= */
 const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
-  async registerPesapalIPN() {
+  async verifyPayPal() {\n    if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");\n    toast("Checking PayPal Sandbox credentials securely...");\n    const { data, error } = await sb.functions.invoke("paypal-verify", { body: {}, headers: { Authorization: "Bearer " + session.access_token } });\n    if (error) throw error;\n    if (!data || !data.ok) throw new Error((data && data.message) || (data && data.error) || "PayPal credential check failed.");\n    openModal(`<h3>PayPal Sandbox connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: Sandbox · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);\n  },\n  async registerPesapalIPN() {
     if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
     const { data, error } = await sb.functions.invoke("pesapal-payments", {
       body: { action: "register-ipn" },
