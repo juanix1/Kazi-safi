@@ -1122,3 +1122,32 @@ create index if not exists stage_photos_project_idx on public.stage_photos(proje
 create index if not exists stage_photos_uploaded_by_idx on public.stage_photos(uploaded_by);
 create index if not exists stage_activity_stage_idx on public.stage_activity(stage_id);
 create index if not exists stage_activity_actor_idx on public.stage_activity(actor_id);
+
+
+-- Require a secured, QR/PIN-verified payment milestone before a construction stage starts.
+create or replace function public.fn_update_project_stage(p_stage uuid,p_status text,p_note text default null)
+returns void language plpgsql security definer set search_path=public as $$
+declare s public.project_stages%rowtype; p public.projects%rowtype;
+begin
+  if p_status not in ('in_progress','completed') then raise exception 'Invalid stage update'; end if;
+  select * into s from public.project_stages where id=p_stage for update;
+  if not found then raise exception 'Stage not found'; end if;
+  select * into p from public.projects where id=s.project_id for update;
+  if p.fundi_id<>auth.uid() or p.tracking_level<>'large' then raise exception 'Only the assigned fundi can update this stage'; end if;
+  if p_status='in_progress' then
+    if s.status<>'approved' then raise exception 'The client must approve this stage before work starts'; end if;
+    if exists(select 1 from public.project_stages x where x.project_id=s.project_id and x.idx<s.idx and x.status<>'completed') then
+      raise exception 'Complete the previous stage first';
+    end if;
+    if not exists(select 1 from public.milestones m where m.project_id=s.project_id and m.status='working') then
+      raise exception 'Start a secured payment milestone using the QR and client PIN check-in before beginning a construction stage';
+    end if;
+    update public.project_stages set status='in_progress',started_at=now(),updated_at=now() where id=s.id;
+    insert into public.stage_activity(project_id,stage_id,actor_id,action,note) values(s.project_id,s.id,auth.uid(),'started',nullif(trim(coalesce(p_note,'')),''));
+  else
+    if s.status<>'in_progress' then raise exception 'Only a stage in progress can be completed'; end if;
+    if not exists(select 1 from public.stage_photos ph where ph.stage_id=s.id) then raise exception 'Upload at least one progress photo before completing this stage'; end if;
+    update public.project_stages set status='completed',completed_at=now(),updated_at=now() where id=s.id;
+    insert into public.stage_activity(project_id,stage_id,actor_id,action,note) values(s.project_id,s.id,auth.uid(),'completed',nullif(trim(coalesce(p_note,'')),''));
+  end if;
+end $$;
