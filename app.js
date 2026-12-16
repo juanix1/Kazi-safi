@@ -1,0 +1,918 @@
+/* Kazi Safi: the real app. Talks to Supabase (see backend/schema.sql). */
+(function () {
+"use strict";
+
+/* ================= basics ================= */
+const CFG = window.KS_CONFIG || {};
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ksh = n => "KSh " + Number(Math.round(n || 0)).toLocaleString("en-KE");
+const fmtT = ts => new Date(ts).toLocaleString("en-KE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const fmtD = d => d ? new Date(d + "T00:00:00").toLocaleDateString("en-KE", { day: "numeric", month: "short", year: "numeric" }) : "";
+const initials = n => String(n || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function lsGet(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+let toastT;
+function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 3500); }
+
+const AREAS = ["Kikuyu", "Kahawa", "Githurai", "Kasarani", "Ruaka", "Ruiru", "Juja", "Thika Road", "Ngong Road", "Karen", "Langata", "Rongai", "Embakasi", "Kitengela", "Syokimau", "Westlands", "Kilimani", "Lavington", "Kileleshwa", "Eastlands", "Mombasa Road", "Limuru Road"];
+const CATS = ["Beds", "Wardrobes", "Kitchens", "Sofas", "Dining sets", "Office furniture", "Doors and windows"];
+const BASE = { "Beds": 25000, "Wardrobes": 35000, "Kitchens": 120000, "Sofas": 45000, "Dining sets": 55000, "Office furniture": 22000, "Doors and windows": 18000 };
+const MS_LABEL = { unpaid: "Awaiting payment", secured: "Funds secured", working: "Work in progress", delivered: "Delivered, waiting for client", disputed: "Dispute open", released: "Released", refunded: "Refunded" };
+
+/* ================= language and theme ================= */
+const SW = {
+  "Home": "Mwanzo", "Fundis": "Mafundi", "Rules": "Sheria", "Log in": "Ingia", "Sign up": "Jisajili", "Log out": "Toka",
+  "Post a job": "Weka kazi", "My projects": "Kazi zangu", "My jobs": "Kazi zangu", "Job board": "Kazi zilizopo", "Messages": "Ujumbe", "Profile": "Wasifu", "Admin": "Msimamizi",
+  "Hire a skilled furniture fundi without the stress. Chat, pay and approve right here. The money is only released when you say the job is good.": "Ajiri fundi mwenye ujuzi bila wasiwasi. Ongea, lipa na idhinisha hapa hapa. Pesa inatolewa tu wakati wewe unasema kazi ni nzuri.",
+  "Post your project": "Weka kazi yako", "Find a fundi": "Tafuta fundi", "Find jobs": "Tafuta kazi", "I'm a fundi": "Mimi ni fundi",
+  "How Kazi Safi protects you": "Jinsi Kazi Safi inavyokulinda",
+  "Both sides are covered. No more chasing deposits or arguing about finished work.": "Pande zote mbili zinalindwa. Hakuna kufukuzana na malipo.",
+  "Agree": "Kubaliana", "Chat in the app and agree the price and what will be delivered.": "Ongeeni kwenye app mkubaliane bei na kazi itakayofanywa.",
+  "Pay safely": "Lipa salama", "The client pays into Kazi Safi. The fundi sees 'Funds secured' and starts.": "Mteja analipa Kazi Safi. Fundi anaona 'Pesa zimehifadhiwa' na kuanza.",
+  "Work and photos": "Kazi na picha", "The fundi posts progress photos at every milestone.": "Fundi anaweka picha za maendeleo kila hatua.",
+  "Client verifies": "Mteja anakagua", "Happy? Approve it. Not happy? Raise a dispute.": "Umeridhika? Idhinisha. Hujaridhika? Fungua mgogoro.",
+  "Money released": "Pesa inatolewa", "The fundi is paid. Kazi safi!": "Fundi analipwa. Kazi safi!",
+  "Find a fundi you can trust": "Tafuta fundi unayemwamini", "Log in to your account": "Ingia kwenye akaunti yako", "Create your account": "Fungua akaunti",
+  "Email": "Barua pepe", "Password": "Nenosiri", "Full name": "Jina kamili", "Your area": "Eneo lako", "Phone number": "Namba ya simu",
+  "Post project": "Weka kazi", "Send quote": "Tuma bei", "Hire safely": "Ajiri kwa usalama", "View profile": "Angalia wasifu", "Message": "Ujumbe",
+  "Send": "Tuma", "Save": "Hifadhi", "Cancel": "Ghairi", "Verified": "Amethibitishwa",
+  "Approve and release money": "Kazi imeisha? Idhinisha na toa pesa", "Raise dispute": "Fungua mgogoro", "Start work": "Anza kazi", "Mark as delivered": "Weka kuwa imewasilishwa",
+  "Awaiting payment": "Inasubiri malipo", "Funds secured": "Pesa zimehifadhiwa", "Work in progress": "Kazi inaendelea", "Delivered, waiting for client": "Imewasilishwa, inasubiri mteja",
+  "Dispute open": "Mgogoro umefunguliwa", "Released": "Imetolewa", "Refunded": "Imerudishwa", "Completed": "Imekamilika", "Cancelled": "Imeghairiwa", "Open for quotes": "Inapokea bei",
+  "Rules and regulations": "Sheria na masharti",
+  "Test mode: payments are simulated. No real money is held or moved yet.": "Hali ya majaribio: malipo ni ya kuigiza. Hakuna pesa halisi inayoshikiliwa au kuhamishwa bado."
+};
+let lang = lsGet("ks_lang", "en");
+const t = s => (lang === "sw" && SW[s]) || s;
+let theme = lsGet("ks_theme", (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
+function applyTheme() { document.documentElement.setAttribute("data-theme", theme); $("themeBtn").textContent = theme === "dark" ? "Light" : "Dark"; }
+function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").textContent = lang === "en" ? "SW" : "EN"; }
+
+/* ================= state ================= */
+let sb = null, session = null, me = null, myFundi = null;
+let settings = { demo: true, fee: 7 };
+let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
+
+const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
+async function db(p) { const r = await p; if (r.error) throw r.error; return r.data; }
+async function rpc(name, args) { const r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
+const niceErr = e => (e && (e.message || e.error_description)) || String(e);
+
+async function loadMe() {
+  if (!session) { me = null; myFundi = null; return; }
+  const p = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
+  me = p.data || null; myFundi = null;
+  if (me && me.role === "fundi") { const f = await sb.from("fundi_profiles").select("*").eq("id", me.id).maybeSingle(); myFundi = f.data || null; }
+}
+async function loadSettings() {
+  try {
+    const rows = await db(sb.from("app_settings").select("*"));
+    rows.forEach(r => { if (r.key === "demo_payments") settings.demo = r.value === "true"; if (r.key === "fee_percent") settings.fee = Number(r.value) || 7; });
+  } catch (e) { /* keep defaults (demo mode) */ }
+}
+
+/* ================= routing ================= */
+function route() {
+  const h = location.hash.replace(/^#\/?/, "");
+  const [path, qs] = h.split("?");
+  const parts = path.split("/").filter(Boolean);
+  return { name: parts[0] || "home", id: parts[1] || "", query: new URLSearchParams(qs || "") };
+}
+const page = inner => '<div class="wrap page">' + inner + "</div>";
+function loginPrompt(msg) {
+  const next = encodeURIComponent(location.hash.replace(/^#/, "") || "/");
+  return page(`<div class="panel"><h2>${t("Log in")}</h2><p class="sub">${esc(msg || "Please log in to continue.")}</p>
+    <a class="btn btn-green" href="#/login?next=${next}">${t("Log in")}</a> <a class="btn btn-ghost" href="#/signup">${t("Sign up")}</a></div>`);
+}
+function noProfile() {
+  return page(`<div class="warnbox">Your account is signed in but your profile was not found. Please log out and sign up again, or contact support.</div><a class="btn btn-ghost" href="#/logout">${t("Log out")}</a>`);
+}
+
+function navItems() {
+  const it = [["#/", t("Home")], ["#/fundis", t("Fundis")]];
+  if (!session) { it.push(["#/rules", t("Rules")], ["#/login", t("Log in")], ["#/signup", t("Sign up")]); return it; }
+  if (me && me.role === "client") it.push(["#/post", t("Post a job")], ["#/projects", t("My projects")]);
+  if (me && me.role === "fundi") it.push(["#/jobs", t("Job board")], ["#/projects", t("My jobs")]);
+  if (me && me.role === "admin") it.push(["#/admin", t("Admin")]);
+  it.push(["#/messages", t("Messages")], ["#/profile", t("Profile")], ["#/rules", t("Rules")], ["#/logout", t("Log out")]);
+  return it;
+}
+function updateChrome() {
+  const cur = "#/" + (route().name === "home" ? "" : route().name);
+  $("nav").innerHTML = navItems().map(([h, l]) => `<a href="${h}" class="${h === cur ? "on" : ""}">${esc(l)}</a>`).join("");
+  $("modeBar").innerHTML = (configured() && settings.demo) ? `<div class="wrap"><div class="demo-bar" style="margin:8px 0 0">${t("Test mode: payments are simulated. No real money is held or moved yet.")}</div></div>` : "";
+  applyLangBtn();
+}
+function stopLive() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  if (chan && sb) { try { sb.removeChannel(chan); } catch (e) {} chan = null; }
+}
+
+async function render(opts) {
+  const myId = ++renderId;
+  keepScroll = !!(opts && opts.keep);
+  stopLive(); afterRender = null;
+  const r = route();
+  if (r.name === "logout") { if (sb) await sb.auth.signOut(); location.hash = "#/"; return; }
+  updateChrome();
+  let html;
+  try {
+    if (!configured()) html = viewSetup();
+    else if (!window.supabase) html = page('<div class="warnbox">Could not load the app. Please check your internet connection and refresh.</div>');
+    else { const v = VIEWS[r.name] || VIEWS.notfound; html = await v(r); }
+  } catch (e) {
+    console.error(e);
+    html = page(`<div class="warnbox">Something went wrong: ${esc(niceErr(e))}</div><button class="btn btn-green" data-act="reload">Try again</button>`);
+  }
+  if (myId !== renderId) return;
+  $("view").innerHTML = html;
+  if (!keepScroll) window.scrollTo(0, 0);
+  if (afterRender) afterRender();
+}
+const refresh = () => render({ keep: true });
+
+/* ================= modal ================= */
+function openModal(html) { $("mbody").innerHTML = html; $("modal").classList.add("show"); }
+function closeModal() { $("modal").classList.remove("show"); $("mbody").innerHTML = ""; }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
+
+/* ================= photos ================= */
+function compress(file, max, q) {
+  max = max || 1200; q = q || 0.75;
+  return new Promise((res, rej) => {
+    const rd = new FileReader();
+    rd.onerror = () => rej(new Error("Could not read the photo"));
+    rd.onload = () => {
+      const img = new Image();
+      img.onerror = () => rej(new Error("That file is not a photo"));
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(b => b ? res(b) : rej(new Error("Could not process the photo")), "image/jpeg", q);
+      };
+      img.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+async function upload(bucket, path, blob) {
+  const r = await sb.storage.from(bucket).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+  if (r.error) throw r.error;
+}
+const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+async function signedMap(paths) {
+  const out = {};
+  if (!paths.length) return out;
+  const r = await sb.storage.from("progress").createSignedUrls(paths, 3600);
+  (r.data || []).forEach(x => { if (x.signedUrl) out[x.path] = x.signedUrl; });
+  return out;
+}
+
+/* ================= data loaders ================= */
+async function loadFundis(includeRejected) {
+  const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status !== "rejected");
+  if (!fp.length) return [];
+  const ids = fp.map(f => f.id);
+  const [profs, ratings, photos] = await Promise.all([
+    db(sb.from("profiles").select("id,full_name,area").in("id", ids)),
+    db(sb.from("fundi_ratings").select("*")),
+    db(sb.from("fundi_photos").select("*").in("fundi_id", ids).order("created_at", { ascending: false }))
+  ]);
+  return fp.map(f => {
+    const p = profs.find(x => x.id === f.id) || {}, r = ratings.find(x => x.fundi_id === f.id);
+    return {
+      id: f.id, name: p.full_name || "Fundi", area: p.area || "", bio: f.bio || "", specialities: f.specialities || [], years: f.years_experience || 0,
+      status: f.status, verified: f.status === "verified", rating: r ? Number(r.avg_rating) : 0, reviews: r ? r.review_count : 0,
+      photos: photos.filter(x => x.fundi_id === f.id).map(x => ({ id: x.id, path: x.path, url: pubUrl(x.path), category: x.category }))
+    };
+  }).sort((a, b) => (b.verified - a.verified) || (b.rating - a.rating));
+}
+async function namesFor(ids) {
+  ids = [...new Set(ids.filter(Boolean))];
+  const map = {};
+  if (!ids.length) return map;
+  const rows = await db(sb.from("profiles").select("id,full_name,area,role").in("id", ids));
+  rows.forEach(r => map[r.id] = r);
+  return map;
+}
+const nm = (map, id) => (map[id] && map[id].full_name) || "User";
+
+/* ================= small UI pieces ================= */
+function fundiCard(f) {
+  const rate = f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews})` : '<span class="meta">New</span>';
+  const canHire = !me || me.role === "client";
+  return `<div class="fundi">
+    <div class="top"><div class="av">${esc(initials(f.name))}</div><div>
+      <h3>${esc(f.name)}</h3>
+      <div class="meta">${esc(f.area)}${f.area ? " &middot; " : ""}${rate}</div>
+      ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}
+    </div></div>
+    ${f.bio ? `<div class="meta">${esc(f.bio.slice(0, 140))}${f.bio.length > 140 ? "..." : ""}</div>` : ""}
+    <div class="tags">${f.specialities.map(c => `<span class="tag">${esc(c)}</span>`).join("")}</div>
+    ${f.years ? `<div class="meta">${f.years} years experience</div>` : ""}
+    ${f.photos.length ? `<div class="pics">${f.photos.slice(0, 4).map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" loading="lazy">`).join("")}</div>` : ""}
+    <div class="actions">
+      <a class="btn btn-ghost btn-sm" href="#/fundi/${f.id}">${t("View profile")}</a>
+      ${canHire ? `<a class="btn btn-green btn-sm" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
+    </div></div>`;
+}
+function msBadge(p, ms) {
+  if (p.status === "cancelled") return `<span class="badge bad">${t("Cancelled")}</span>`;
+  if (p.status === "completed") return `<span class="badge ok">${t("Completed")}</span>`;
+  if (p.status === "open") return `<span class="badge">${t("Open for quotes")}</span>`;
+  const cur = ms.find(m => m.status !== "released") || ms[ms.length - 1];
+  if (!cur) return `<span class="badge">Hired</span>`;
+  const bad = cur.status === "disputed";
+  return `<span class="badge ${cur.status === "unpaid" ? "" : bad ? "bad" : "ok"}">${t(MS_LABEL[cur.status])}</span>`;
+}
+function projCard(p, ms, other) {
+  const done = ms.filter(m => m.status === "released").length;
+  const bar = ms.length ? ms.map(m => `<div class="seg ${m.status === "released" ? "done" : (m.status !== "unpaid" ? "now" : "")}"></div>`).join("") : "";
+  return `<a class="proj" href="#/project/${p.id}">
+    <h3>${esc(p.title)} <span style="float:right">${msBadge(p, ms)}</span></h3>
+    <div class="meta">${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}${other ? " &middot; " + esc(other) : ""}</div>
+    ${bar ? `<div class="bar">${bar}</div><div class="meta">${done} of ${ms.length} milestones released</div>` : ""}
+  </a>`;
+}
+
+/* ================= views ================= */
+const VIEWS = {};
+
+function viewSetup() {
+  return page(`<div class="panel"><h2>Setup needed</h2>
+    <p class="sub">The app is not connected to its database yet.</p>
+    <ol style="padding-left:20px;font-size:14px">
+      <li>Create a free project at <b>supabase.com</b> and run <code>backend/schema.sql</code> in its SQL Editor.</li>
+      <li>In Supabase open <b>Project Settings &gt; API</b> and copy the <b>Project URL</b> and the <b>anon public</b> key.</li>
+      <li>Open <code>config.js</code> (in Termux: <code>nano config.js</code>), paste the two values, save, and refresh this page.</li>
+    </ol><p class="note">Full steps are in <code>backend/SETUP.md</code>.</p></div>`);
+}
+
+VIEWS.notfound = async () => page('<p class="empty">Page not found. <a href="#/">Go home</a></p>');
+
+VIEWS.home = async () => {
+  const isFundi = me && me.role === "fundi";
+  const c1 = !session ? "#/signup?as=client" : isFundi ? "#/jobs" : "#/post";
+  const c1t = isFundi ? t("Find jobs") : t("Post your project");
+  const steps = [["Agree", "Chat in the app and agree the price and what will be delivered."], ["Pay safely", "The client pays into Kazi Safi. The fundi sees 'Funds secured' and starts."],
+    ["Work and photos", "The fundi posts progress photos at every milestone."], ["Client verifies", "Happy? Approve it. Not happy? Raise a dispute."], ["Money released", "The fundi is paid. Kazi safi!"]];
+  return `<div class="hero"><div class="wrap">
+      <h1>Kazi safi, <em>pesa salama.</em></h1>
+      <p>${t("Hire a skilled furniture fundi without the stress. Chat, pay and approve right here. The money is only released when you say the job is good.")}</p>
+      <a class="btn btn-gold" href="${c1}">${c1t}</a>
+      <a class="btn btn-line" href="#/fundis">${t("Find a fundi")}</a></div></div>
+    <section><div class="wrap"><h2>${t("How Kazi Safi protects you")}</h2><p class="sub">${t("Both sides are covered. No more chasing deposits or arguing about finished work.")}</p>
+      <div class="steps">${steps.map((s, i) => `<div class="step"><b class="n">${i + 1}</b><h3>${t(s[0])}</h3><p>${t(s[1])}</p></div>`).join("")}</div>
+      <p class="note">Every payment is split into 3 milestones (30% / 40% / 30%). All chats stay inside Kazi Safi, so if there is a disagreement we can see what was agreed.</p></div></section>
+    ${session ? "" : `<section style="background:var(--bg2)"><div class="wrap"><h2>Are you a carpenter or fundi?</h2>
+      <p class="sub">Get real jobs from clients, build your reputation with reviews, and get paid safely. No more chasing customers for your money.</p>
+      <a class="btn btn-green" href="#/signup?as=fundi">${t("I'm a fundi")}</a></div></section>`}`;
+};
+
+VIEWS.rules = async () => page(`<h2>${t("Rules and regulations")}</h2><p class="sub">Simple rules that keep clients and fundis safe. By using Kazi Safi you agree to them.</p>
+  ${lang === "sw" ? '<div class="safe-bar">Muhtasari: pesa iliyolipwa nje ya app haijalindwa na Kazi Safi haiwajibiki nayo. Lipa na ongea ndani ya app tu.</div>' : ""}
+  <div class="panel rules"><div class="warnbox"><b>Important:</b> Any money paid outside Kazi Safi (cash, direct M-Pesa, bank transfer or any other way) is <b>not protected</b>. Kazi Safi is not accountable for it and cannot help you recover it.</div>
+  <ol>
+    <li><b>Pay only inside the app.</b> Every payment must go through Kazi Safi. If a client or fundi asks you to pay or be paid outside, say no and report them.</li>
+    <li><b>Keep all conversations in the app.</b> Chats outside Kazi Safi (calls, WhatsApp, SMS) cannot be used as evidence in a dispute. Phone numbers typed in chat are hidden.</li>
+    <li><b>3 payment milestones.</b> 30% to start, 40% for production and 30% on delivery. Each milestone is held safely and released only after the client approves it.</li>
+    <li><b>Agree the details first.</b> Price, size, wood type, finish and deadline must be agreed in the chat before the client pays. What is not written in the chat cannot be enforced.</li>
+    <li><b>Photos are required.</b> A fundi must upload at least one progress photo before marking a milestone as delivered.</li>
+    <li><b>Clients must respond quickly.</b> After a milestone is delivered the client has 3 days to approve or raise a dispute. If the client does not respond, Kazi Safi reviews the job and may release the money to the fundi.</li>
+    <li><b>Disputes.</b> Raise a dispute while the milestone is waiting for your approval. Kazi Safi reviews the chat and the photos and decides to release the money to the fundi or refund the client. The money stays held until then. The decision on the app is final.</li>
+    <li><b>Cancellations.</b> Before any money is paid, the client can cancel a project. After money is paid, use the dispute process.</li>
+    <li><b>Fees.</b> Kazi Safi keeps a service fee (currently ${settings.fee}%) from each payment released to the fundi. The client pays only the agreed price.</li>
+    <li><b>Verification.</b> The "Verified" badge means the fundi's ID was checked and past work was reviewed. It is not a guarantee of quality. Always check photos and reviews.</li>
+    <li><b>Be honest.</b> Fake photos, fake reviews, fake payments or abusive behaviour lead to suspension and removal from Kazi Safi.</li>
+    <li><b>Reviews.</b> Only the client of a completed, fully paid project can leave a review.</li>
+    <li><b>Privacy.</b> We only keep the information needed to run the service and do not sell your data. Phone and M-Pesa numbers are private.</li>
+    <li><b>Changes.</b> Kazi Safi may update these rules. Projects already started follow the rules they started under.</li>
+  </ol><p class="note">These rules should be reviewed by a Kenyan lawyer before the service handles real money.</p></div>`);
+
+/* ---------- auth ---------- */
+VIEWS.login = async r => {
+  if (session) { location.hash = "#/"; return ""; }
+  return page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>${t("Log in to your account")}</h2>
+    <form data-form="login" data-next="${esc(r.query.get("next") || "")}">
+      <label for="em">${t("Email")}</label><input id="em" name="email" type="email" required autocomplete="email">
+      <label for="pw">${t("Password")}</label><input id="pw" name="password" type="password" required autocomplete="current-password">
+      <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Log in")}</button></div>
+    </form>
+    <p class="note"><a href="#/forgot">Forgot your password?</a></p>
+    <p class="note">New here? <a href="#/signup">${t("Sign up")}</a></p></div>`);
+};
+VIEWS.forgot = async () => page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>Reset your password</h2>
+  <p class="sub">We will email you a link to choose a new password.</p>
+  <form data-form="forgot"><label for="em">${t("Email")}</label><input id="em" name="email" type="email" required>
+  <div style="margin-top:14px"><button class="btn btn-green" type="submit">Send link</button></div></form></div>`);
+VIEWS.reset = async () => {
+  if (!session) return loginPrompt("Open the link from your email to reset your password.");
+  return page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>Choose a new password</h2>
+  <form data-form="reset"><label for="pw">New password (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+  <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Save")}</button></div></form></div>`);
+};
+VIEWS.signup = async r => {
+  if (session) { location.hash = "#/"; return ""; }
+  const as = r.query.get("as") === "fundi" ? "fundi" : "client";
+  return page(`<div class="panel" style="max-width:560px;margin:0 auto"><h2>${t("Create your account")}</h2>
+    <div class="chips" style="margin-top:10px">
+      <button type="button" class="chip ${as === "client" ? "on" : ""}" data-act="signupTab" data-role="client">I need furniture made</button>
+      <button type="button" class="chip ${as === "fundi" ? "on" : ""}" data-act="signupTab" data-role="fundi">${t("I'm a fundi")}</button></div>
+    <form data-form="signup"><input type="hidden" name="role" id="roleIn" value="${as}">
+      <label for="fn">${t("Full name")}</label><input id="fn" name="full_name" required minlength="2" autocomplete="name">
+      <label for="em">${t("Email")}</label><input id="em" name="email" type="email" required autocomplete="email">
+      <label for="pw">${t("Password")} (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+      <div class="row"><div><label for="ph">${t("Phone number")} (M-Pesa)</label><input id="ph" name="phone" inputmode="tel" placeholder="07XX XXX XXX" required></div>
+      <div><label for="ar">${t("Your area")}</label><input id="ar" name="area" list="areas" required placeholder="e.g. Kikuyu"></div></div>
+      <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
+      <div id="fundiBlock" class="${as === "fundi" ? "" : "hidden"}">
+        <label>What do you make?</label><div class="checks">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}"> ${c}</label>`).join("")}</div>
+        <div class="row"><div><label for="yr">Years of experience</label><input id="yr" name="years" type="number" min="0" max="60" value="3"></div>
+        <div><label for="mp">M-Pesa number for payouts</label><input id="mp" name="mpesa" inputmode="tel" placeholder="Same as phone if empty"></div></div>
+        <label for="bio">About your work</label><textarea id="bio" name="bio" placeholder="e.g. 8 years making beds and wardrobes in solid cypress and mvule"></textarea>
+        <p class="note">After signing up you can add photos of your past work. Your profile is shown as "Verification pending" until Kazi Safi checks your ID and work.</p>
+      </div>
+      <label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="#/rules" target="_blank">rules and regulations</a>. I understand that money paid outside Kazi Safi is not protected and Kazi Safi is not accountable for it.</span></label>
+      <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Sign up")}</button></div>
+    </form><p class="note">Already have an account? <a href="#/login">${t("Log in")}</a></p></div>`);
+};
+
+/* ---------- fundis ---------- */
+VIEWS.fundis = async () => {
+  const list = await loadFundis(false);
+  let filter = "All";
+  const draw = () => {
+    const shown = list.filter(f => filter === "All" || f.specialities.includes(filter));
+    $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No fundis in this category yet. Check back soon.</p>';
+    $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+  };
+  afterRender = () => { $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } }; draw(); };
+  return page(`<h2>${t("Find a fundi you can trust")}</h2><p class="sub">Every fundi is checked by Kazi Safi before getting the Verified badge.</p>
+    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div>
+    <div class="grid" id="fundiGrid"></div>`);
+};
+
+VIEWS.fundi = async r => {
+  if (!UUID.test(r.id)) return VIEWS.notfound();
+  const all = await loadFundis(false);
+  const f = all.find(x => x.id === r.id);
+  if (!f) return page('<p class="empty">Fundi not found.</p>');
+  const revs = await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
+  const canHire = !me || me.role === "client";
+  return page(`<a class="meta" href="#/fundis">&larr; All fundis</a>
+    <div class="panel" style="margin-top:10px"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
+      <div class="meta">${esc(f.area)} &middot; ${f.reviews ? `<span class="stars">&#9733; ${f.rating.toFixed(1)}</span> (${f.reviews} reviews)` : "No reviews yet"}</div>
+      ${f.verified ? `<div class="ver">&#10003; ${t("Verified")}: ID checked, work reviewed</div>` : '<div class="meta">Verification pending</div>'}</div></div>
+      ${f.bio ? `<p style="margin-top:12px">${esc(f.bio)}</p>` : ""}
+      <div class="tags" style="margin-top:10px">${f.specialities.map(c => `<span class="tag">${esc(c)}</span>`).join("")}</div>
+      ${f.years ? `<p class="meta" style="margin-top:8px">${f.years} years experience</p>` : ""}
+      <div class="actions" style="margin-top:14px">
+        ${canHire ? `<a class="btn btn-green" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
+        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a>` : ""}</div></div>
+    <h3 style="margin:18px 0 8px">Past work</h3>
+    ${f.photos.length ? `<div class="pgrid">${f.photos.map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" data-act="bigpic" data-src="${esc(p.url)}" style="cursor:zoom-in" loading="lazy">`).join("")}</div>` : '<p class="meta">No photos yet.</p>'}
+    <h3 style="margin:18px 0 8px">Reviews</h3>
+    ${revs.length ? revs.map(v => `<div class="rv"><span class="stars">${"&#9733;".repeat(v.rating)}</span> ${esc(v.body || "")}<div class="meta">Verified client &middot; ${fmtT(v.created_at)}</div></div>`).join("") : '<p class="meta">No reviews yet. Reviews come only from clients of completed, paid projects.</p>'}`);
+};
+
+/* ---------- post a job ---------- */
+VIEWS.post = async r => {
+  if (!session) return loginPrompt("Log in or sign up as a client to post a job.");
+  if (!me) return noProfile();
+  if (me.role !== "client") return page('<div class="warnbox">Only clients can post jobs. Fundis can find work on the <a href="#/jobs">Job board</a>.</div>');
+  const fundis = await loadFundis(false);
+  const pre = UUID.test(r.query.get("fundi") || "") ? r.query.get("fundi") : "";
+  const pf = fundis.find(f => f.id === pre);
+  const today = new Date().toISOString().slice(0, 10);
+  afterRender = () => estimate();
+  return page(`<h2>${t("Post a job")}</h2><p class="sub">Tell us what you need built. Pick a fundi, or let verified fundis send you quotes. Payment is split into 3 safe milestones.</p>
+    <div class="panel"><form data-form="post">
+      <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
+      <div class="row"><div><label for="cat">Type of work</label><select id="cat" name="category">${CATS.map(c => `<option ${pf && pf.specialities[0] === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div><label for="fsel">Who should build it?</label><select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>${fundis.map(f => `<option value="${f.id}" ${f.id === pre ? "selected" : ""}>${esc(f.name)} (${esc(f.area)})</option>`).join("")}</select></div></div>
+      <div class="row"><div><label for="area">${t("Your area")}</label><input id="area" name="area" list="areas" required value="${esc(me.area || "")}"></div>
+      <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
+      <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
+      <label for="deadline">Needed by</label><input id="deadline" name="deadline" type="date" min="${today}" required>
+      <label for="details">More details (wood type, size, finish)</label><textarea id="details" name="details" placeholder="e.g. Mahogany, dark finish, delivery to 3rd floor"></textarea>
+      <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Not sure of the budget? Cost estimator</summary>
+        <div class="row" style="margin-top:8px"><div><label>Size</label><select id="eSize" data-change="est"><option value="0.8">Small</option><option value="1" selected>Standard</option><option value="1.35">Large</option></select></div>
+        <div><label>Wood</label><select id="eWood" data-change="est"><option value="0.85">Pine</option><option value="1" selected>Cypress</option><option value="1.25">Mvule</option><option value="1.5">Mahogany</option></select></div></div>
+        <div class="row"><div><label>Finish</label><select id="eFin" data-change="est"><option value="1">Basic varnish</option><option value="1.2" selected>Premium polish</option></select></div><div></div></div>
+        <p class="note">Rough range for the chosen type of work: <b id="eOut"></b> <button type="button" class="btn btn-ghost btn-sm" data-act="useEst">Use this budget</button></p></details>
+      <div class="safe-bar" style="margin-top:14px">Your money is only paid in 3 milestones (30% / 40% / 30%) and each one is released only after you approve. Money paid outside the app is not protected.</div>
+      <div style="margin-top:8px"><button class="btn btn-green" type="submit">${t("Post project")}</button></div>
+    </form></div>`);
+};
+function estimate() {
+  const cat = $("cat"), out = $("eOut"); if (!cat || !out) return null;
+  const b = BASE[cat.value] * parseFloat($("eSize").value) * parseFloat($("eWood").value) * parseFloat($("eFin").value);
+  const lo = Math.round(b * 0.85 / 500) * 500, hi = Math.round(b * 1.15 / 500) * 500;
+  out.textContent = ksh(lo) + " to " + ksh(hi);
+  return Math.round(b / 500) * 500;
+}
+
+/* ---------- job board (fundis) ---------- */
+VIEWS.jobs = async r => {
+  if (!session) return loginPrompt("Log in as a fundi to see open jobs.");
+  if (!me) return noProfile();
+  if (me.role === "client") return page('<div class="warnbox">The job board is for fundis. You can <a href="#/post">post a job</a> and fundis will send you quotes.</div>');
+  const [jobs, mine] = await Promise.all([
+    db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
+    db(sb.from("bids").select("*").eq("fundi_id", me.id))
+  ]);
+  const open = jobs.filter(j => j.client_id !== me.id);
+  let filter = "All";
+  const draw = () => {
+    const shown = open.filter(j => filter === "All" || j.category === filter);
+    $("jobGrid").innerHTML = shown.length ? shown.map(j => {
+      const b = mine.find(x => x.project_id === j.id);
+      return `<div class="proj"><h3>${esc(j.title)}</h3>
+        <div class="meta">${esc(j.category)} &middot; ${esc(j.area)} &middot; Budget ${ksh(j.budget)}${j.deadline ? " &middot; Needed by " + fmtD(j.deadline) : ""}</div>
+        ${j.details ? `<p style="margin-top:6px;font-size:14px">${esc(j.details)}</p>` : ""}
+        <div class="actions" style="margin-top:10px">
+          ${b ? `<span class="badge ${b.status === "accepted" ? "ok" : ""}">Your quote: ${ksh(b.price)} (${esc(b.status)})</span>` : ""}
+          <button class="btn btn-green btn-sm" data-act="quote" data-pid="${j.id}" data-budget="${j.budget}" data-title="${esc(j.title)}" data-price="${b ? b.price : ""}" data-msg="${b ? esc(b.message || "") : ""}">${b ? "Change quote" : t("Send quote")}</button>
+          <a class="btn btn-ghost btn-sm" href="#/chat/${j.client_id}?p=${j.id}">Ask a question</a></div></div>`;
+    }).join("") : '<p class="empty">No open jobs in this category right now. Check back soon.</p>';
+    $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+  };
+  afterRender = () => { $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } }; draw(); };
+  const warn = (myFundi && myFundi.status === "pending") ? '<div class="safe-bar">Your profile is waiting for verification. You can already send quotes. Add photos of your past work in your <a href="#/profile">profile</a> to win more jobs.</div>' : "";
+  return page(`<h2>${t("Job board")}</h2><p class="sub">Open jobs from clients. Send your best price.</p>${warn}
+    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div><div id="jobGrid"></div>`);
+};
+
+/* ---------- my projects ---------- */
+VIEWS.projects = async () => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  const projs = await db(sb.from("projects").select("*").or(`client_id.eq.${me.id},fundi_id.eq.${me.id}`).order("created_at", { ascending: false }));
+  const ids = projs.map(p => p.id);
+  const ms = ids.length ? await db(sb.from("milestones").select("*").in("project_id", ids).order("idx")) : [];
+  const names = await namesFor(projs.map(p => me.role === "client" ? p.fundi_id : p.client_id));
+  let tiles = [], extra = "";
+  const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  const amtOf = m => m.amount;
+  const active = projs.filter(p => p.status === "open" || p.status === "hired").length;
+  if (me.role === "client") {
+    const held = sum(ms.filter(m => ["secured", "working", "delivered", "disputed"].includes(m.status)), amtOf);
+    const rel = sum(ms.filter(m => m.status === "released"), amtOf);
+    tiles = [["Held safely", ksh(held)], ["Released to fundis", ksh(rel)], ["Active projects", active]];
+  } else {
+    const led = await db(sb.from("ledger").select("*").eq("fundi_id", me.id));
+    const earned = sum(led.filter(l => l.type === "release_out"), l => l.net);
+    const pending = sum(led.filter(l => l.type === "release_out" && l.payout_status === "pending"), l => l.net);
+    const secured = sum(ms.filter(m => ["secured", "working", "delivered"].includes(m.status)), amtOf);
+    tiles = [["Earned (after fee)", ksh(earned)], ["Payout being sent", ksh(pending)], ["Secured for you", ksh(secured)], ["Active jobs", active]];
+    const bids = await db(sb.from("bids").select("*").eq("fundi_id", me.id).eq("status", "pending"));
+    if (bids.length) extra = `<p class="note">You have ${bids.length} quote(s) waiting for a client's answer. See them on the <a href="#/jobs">Job board</a>.</p>`;
+  }
+  return page(`<h2>${me.role === "client" ? t("My projects") : t("My jobs")}</h2>
+    <div class="stats">${tiles.map(x => `<div class="stat"><b>${x[1]}</b><span>${x[0]}</span></div>`).join("")}</div>${extra}
+    ${me.role === "client" ? `<a class="btn btn-green btn-sm" href="#/post">${t("Post a job")}</a>` : ""}
+    ${projs.length ? projs.map(p => projCard(p, ms.filter(m => m.project_id === p.id), me.role === "client" ? (p.fundi_id ? "Fundi: " + nm(names, p.fundi_id) : "Waiting for quotes") : "Client: " + nm(names, p.client_id))).join("")
+      : `<p class="empty">${me.role === "client" ? 'No projects yet. <a href="#/post">Post your first job</a>.' : 'No jobs yet. Send quotes on the <a href="#/jobs">Job board</a>.'}</p>`}`);
+};
+
+/* ---------- one project ---------- */
+VIEWS.project = async r => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  if (!UUID.test(r.id)) return VIEWS.notfound();
+  const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
+  if (!p) return page('<p class="empty">Project not found.</p>');
+  const [ms, photos, bids, disputes, rev] = await Promise.all([
+    db(sb.from("milestones").select("*").eq("project_id", p.id).order("idx")),
+    db(sb.from("progress_photos").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("bids").select("*").eq("project_id", p.id)),
+    db(sb.from("disputes").select("*").eq("project_id", p.id).order("created_at")),
+    db(sb.from("reviews").select("*").eq("project_id", p.id).maybeSingle())
+  ]);
+  const names = await namesFor([p.client_id, p.fundi_id, ...bids.map(b => b.fundi_id)]);
+  const signed = await signedMap(photos.map(x => x.path));
+  const isClient = p.client_id === me.id, isFundi = p.fundi_id === me.id, isAdmin = me.role === "admin";
+  const otherId = isClient ? p.fundi_id : isFundi ? p.client_id : null;
+  const myBid = bids.find(b => b.fundi_id === me.id);
+  let h = `<a class="meta" href="#/projects">&larr; ${isClient ? t("My projects") : t("My jobs")}</a>
+    <div class="panel" style="margin-top:10px"><h2 style="margin:0">${esc(p.title)}</h2>
+    <div style="margin:6px 0">${msBadge(p, ms)}</div>
+    <div class="meta">${esc(p.category)} &middot; ${esc(p.area)} &middot; ${ksh(p.budget)}${p.deadline ? " &middot; Needed by " + fmtD(p.deadline) : ""}</div>
+    <div class="meta">Client: ${esc(nm(names, p.client_id))}${p.fundi_id ? " &middot; Fundi: " + esc(nm(names, p.fundi_id)) : ""}</div>
+    ${p.details ? `<p style="margin-top:8px">${esc(p.details)}</p>` : ""}
+    <div class="actions" style="margin-top:10px">
+      ${otherId ? `<a class="btn btn-ghost btn-sm" href="#/chat/${otherId}?p=${p.id}">Chat with ${esc(nm(names, otherId).split(" ")[0])}</a>` : ""}
+      ${isClient && ["open", "hired"].includes(p.status) && !ms.some(m => m.status !== "unpaid") ? `<button class="btn btn-red btn-sm" data-act="cancelProject" data-pid="${p.id}">Cancel project</button>` : ""}
+      ${me.role === "fundi" && p.status === "open" && !isClient ? `<button class="btn btn-green btn-sm" data-act="quote" data-pid="${p.id}" data-budget="${p.budget}" data-title="${esc(p.title)}" data-price="${myBid ? myBid.price : ""}" data-msg="${myBid ? esc(myBid.message || "") : ""}">${myBid ? "Change quote" : t("Send quote")}</button>` : ""}
+    </div></div>`;
+
+  if (p.status === "open" && isClient) {
+    h += `<h3 style="margin:18px 0 8px">Quotes from fundis (${bids.length})</h3>` + (bids.length ? bids.map(b => `<div class="proj"><div class="top"><div class="av">${esc(initials(nm(names, b.fundi_id)))}</div><div><h3>${esc(nm(names, b.fundi_id))} &middot; ${ksh(b.price)}</h3>
+      <div class="meta">${b.price < p.budget ? "Below your budget" : b.price > p.budget ? "Above your budget" : "Matches your budget"}</div></div></div>
+      ${b.message ? `<p style="margin-top:6px;font-size:14px">${esc(b.message)}</p>` : ""}
+      <div class="actions" style="margin-top:8px"><a class="btn btn-ghost btn-sm" href="#/fundi/${b.fundi_id}">View profile</a><a class="btn btn-ghost btn-sm" href="#/chat/${b.fundi_id}?p=${p.id}">${t("Message")}</a>
+      <button class="btn btn-green btn-sm" data-act="acceptBid" data-bid="${b.id}" data-name="${esc(nm(names, b.fundi_id))}" data-price="${b.price}">Accept this quote</button></div></div>`).join("") : '<p class="empty">No quotes yet. Verified fundis can see your job on the Job board.</p>');
+  }
+  if (p.status === "open" && myBid && !isClient) h += `<div class="safe-bar" style="margin-top:12px">Your quote: <b>${ksh(myBid.price)}</b> (${esc(myBid.status)}). The client will pick a fundi.</div>`;
+
+  if (ms.length) {
+    const fee = settings.fee;
+    h += `<h3 style="margin:18px 0 8px">Payment milestones</h3><div class="panel">`;
+    ms.forEach((m, i) => {
+      const prevDone = i === 0 || ms[i - 1].status === "released";
+      const mp = photos.filter(x => x.milestone_id === m.id);
+      let act = "";
+      if (isClient) {
+        if (m.status === "unpaid" && prevDone && p.status === "hired") act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay ${ksh(m.amount)}</button>`;
+        else if (m.status === "secured") act = '<span class="meta">Your money is safe. Waiting for the fundi to start.</span>';
+        else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
+        else if (m.status === "delivered") act = `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">${t("Approve and release money")}</button> <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
+      } else if (isFundi) {
+        if (m.status === "unpaid") act = '<span class="meta">Waiting for the client to pay this milestone.</span>';
+        else if (m.status === "secured") act = `<button class="btn btn-green btn-sm" data-act="start" data-ms="${m.id}">${t("Start work")}</button>`;
+        else if (m.status === "working") act = `<label class="btn btn-ghost btn-sm" for="ph-${m.id}" style="margin:0;display:inline-block">Add progress photo</label><input type="file" id="ph-${m.id}" accept="image/*" hidden data-change="progressPhoto" data-pid="${p.id}" data-ms="${m.id}"> <button class="btn btn-green btn-sm" data-act="deliver" data-ms="${m.id}">${t("Mark as delivered")}</button>`;
+        else if (m.status === "delivered") act = '<span class="meta">Waiting for the client to approve.</span>';
+      }
+      const net = m.status === "released" && isFundi ? ` &middot; you receive ${ksh(m.amount - Math.round(m.amount * fee / 100))} after the ${fee}% fee` : "";
+      h += `<div class="mrow ${m.status === "released" ? "done" : (m.status !== "unpaid" && m.status !== "refunded" ? "now" : "")}" style="flex-direction:column;gap:6px">
+        <div style="display:flex;gap:10px"><span class="dot"></span><div><b>${esc(m.label)}</b> &middot; ${m.pct}% &middot; ${ksh(m.amount)}<div class="meta">${t(MS_LABEL[m.status])}${net}</div></div></div>
+        ${mp.length ? `<div class="pics">${mp.map(x => signed[x.path] ? `<img src="${esc(signed[x.path])}" alt="Progress photo" data-act="bigpic" data-src="${esc(signed[x.path])}" style="cursor:zoom-in">` : "").join("")}</div>` : ""}
+        ${act ? `<div class="actions">${act}</div>` : ""}</div>`;
+    });
+    h += "</div>";
+    if (isClient && ms.some(m => m.status === "unpaid")) h += `<p class="note">${settings.demo ? "Test mode: payments are simulated." : ""} Only pay inside Kazi Safi. Money paid outside the app is not protected.</p>`;
+  }
+  disputes.forEach(d => {
+    const m = ms.find(x => x.id === d.milestone_id);
+    h += `<div class="disp"><b>Dispute on "${esc(m ? m.label : "milestone")}"</b> <span class="badge ${d.status === "open" ? "bad" : "ok"}">${d.status === "open" ? "Under review" : "Resolved: " + (d.decision === "release" ? "money released to the fundi" : "money refunded to the client")}</span>
+      <p class="meta" style="margin-top:6px">Reason: ${esc(d.reason || "")}</p>${d.status === "open" ? '<p class="note">Kazi Safi reviews the chat and the photos. The money stays held until a decision is made.</p>' : ""}
+      ${d.status === "open" && isAdmin ? `<div class="actions"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div>` : ""}</div>`;
+  });
+  if (p.status === "completed") {
+    if (rev) h += `<h3 style="margin:18px 0 8px">Review</h3><div class="rv"><span class="stars">${"&#9733;".repeat(rev.rating)}</span> ${esc(rev.body || "")}</div>`;
+    else if (isClient) h += `<h3 style="margin:18px 0 8px">Rate ${esc(nm(names, p.fundi_id))}</h3><div class="panel"><form data-form="review" data-pid="${p.id}">
+      <label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select>
+      <label>How was the work?</label><textarea name="body" required></textarea><div style="margin-top:10px"><button class="btn btn-green btn-sm" type="submit">Submit review</button></div></form></div>`;
+  }
+  return page(h);
+};
+
+/* ---------- messages ---------- */
+function bubbles(list) {
+  return list.length ? list.map(m => `<div class="bub ${m.sender_id === me.id ? "me" : ""}">${esc(m.body)}<small>${fmtT(m.created_at)}</small></div>`).join("")
+    : '<p class="meta" style="margin:auto">No messages yet. Say hi and agree the details here.</p>';
+}
+VIEWS.messages = async () => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  const msgs = await db(sb.from("messages").select("*").or(`sender_id.eq.${me.id},recipient_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(300));
+  const last = {};
+  msgs.forEach(m => { const o = m.sender_id === me.id ? m.recipient_id : m.sender_id; if (!last[o]) last[o] = m; });
+  const ids = Object.keys(last);
+  const names = await namesFor(ids);
+  return page(`<h2>${t("Messages")}</h2><p class="sub">All your conversations are saved here, inside Kazi Safi.</p>` +
+    (ids.length ? ids.map(o => `<a class="thread" href="#/chat/${o}"><div><b>${esc(nm(names, o))}</b><div class="meta">${esc(last[o].body.slice(0, 70))}</div></div><span class="meta">${fmtT(last[o].created_at)}</span></a>`).join("")
+      : '<p class="empty">No chats yet. Open a fundi\'s profile or a project and tap Message.</p>'));
+};
+VIEWS.chat = async r => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  if (!UUID.test(r.id) || r.id === me.id) return VIEWS.notfound();
+  const o = r.id, pid = UUID.test(r.query.get("p") || "") ? r.query.get("p") : "";
+  const names = await namesFor([o]);
+  const load = () => db(sb.from("messages").select("*").or(`and(sender_id.eq.${me.id},recipient_id.eq.${o}),and(sender_id.eq.${o},recipient_id.eq.${me.id})`).order("created_at").limit(500));
+  const first = await load();
+  const redraw = async () => {
+    const log = $("chatLog"); if (!log) return;
+    const list = await load();
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.innerHTML = bubbles(list);
+    if (near) log.scrollTop = log.scrollHeight;
+  };
+  afterRender = () => {
+    const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight;
+    window.__ksRedraw = redraw;
+    pollTimer = setInterval(() => redraw().catch(() => {}), 6000);
+    try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {}
+  };
+  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${esc(nm(names, o))}</h2>
+    <div class="safe-bar">Chats stay in Kazi Safi and are used if there is a dispute. Phone numbers are hidden. Please do not pay outside the app.</div>
+    <div class="chatlog" id="chatLog">${bubbles(first)}</div>
+    <form class="chatform" data-form="chat" data-to="${o}" data-pid="${pid}"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">${t("Send")}</button></form>`);
+};
+
+/* ---------- profile ---------- */
+VIEWS.profile = async r => {
+  if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  const priv = (await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {};
+  let fundiBlock = "";
+  if (me.role === "fundi" && myFundi) {
+    const photos = await db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false }));
+    fundiBlock = `<h3 style="margin:18px 0 8px">Your work</h3>
+      <div class="label"></div><label>What do you make?</label><div class="checks" id="specs">${CATS.map(c => `<label><input type="checkbox" name="spec" value="${c}" form="profForm" ${(myFundi.specialities || []).includes(c) ? "checked" : ""}> ${c}</label>`).join("")}</div>
+      <div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="${myFundi.years_experience || 0}"></div><div></div></div>
+      <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>`;
+    fundiBlock += `<h3 style="margin:18px 0 8px">Photos of your past work</h3>
+      <p class="note">Good photos win jobs. Add clear pictures of finished furniture.</p>
+      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Add photo</label><input type="file" id="pf" accept="image/*" hidden data-change="portfolioPhoto">
+      <div class="pgrid" style="margin-top:10px">${photos.map(p => `<div><img src="${esc(pubUrl(p.path))}" alt="Past work" loading="lazy"><button class="btn btn-red btn-sm" style="width:100%;margin-top:4px" data-act="delPhoto" data-id="${p.id}" data-path="${esc(p.path)}">Delete</button></div>`).join("")}</div>`;
+  }
+  const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Contact Kazi Safi.</div>' : '<div class="badge">Verification pending: Kazi Safi will check your ID and work.</div>') : "";
+  return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
+    <div class="panel" style="margin-top:12px"><form id="profForm" data-form="profile">
+      <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
+      <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
+      <div><label>${t("Phone number")}</label><input name="phone" inputmode="tel" value="${esc(priv.phone || "")}"></div></div>
+      <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
+      ${me.role === "fundi" ? `<label>M-Pesa number for payouts</label><input name="mpesa" inputmode="tel" value="${esc(priv.mpesa_number || "")}">` : ""}
+      ${fundiBlock}
+      <p class="note">Your phone and M-Pesa numbers are private. Other users never see them.</p>
+      <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Save")}</button></div></form></div>`);
+};
+
+/* ---------- admin ---------- */
+VIEWS.admin = async () => {
+  if (!session) return loginPrompt();
+  if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
+  const [fundis, disputes, delivered, ledger] = await Promise.all([
+    loadFundis(true),
+    db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
+    db(sb.from("milestones").select("*").eq("status", "delivered")),
+    db(sb.from("ledger").select("*").order("created_at", { ascending: false }).limit(300))
+  ]);
+  const priv = fundis.length ? await db(sb.from("user_private").select("*").in("id", fundis.map(f => f.id))) : [];
+  const overdue = delivered.filter(m => Date.now() - new Date(m.updated_at).getTime() > 3 * 864e5);
+  const pids = [...new Set([...disputes.map(d => d.project_id), ...overdue.map(m => m.project_id)])];
+  const projs = pids.length ? await db(sb.from("projects").select("*").in("id", pids)) : [];
+  const dms = disputes.length ? await db(sb.from("milestones").select("*").in("id", disputes.map(d => d.milestone_id))) : [];
+  const names = await namesFor([...projs.map(p => p.client_id), ...projs.map(p => p.fundi_id), ...ledger.map(l => l.fundi_id)]);
+  const dPhotos = disputes.length ? await db(sb.from("progress_photos").select("*").in("milestone_id", disputes.map(d => d.milestone_id))) : [];
+  const signed = await signedMap(dPhotos.map(x => x.path));
+  const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  const held = sum(ledger.filter(l => l.type === "secured_in"), l => l.gross) - sum(ledger.filter(l => l.type === "release_out"), l => l.gross) - sum(ledger.filter(l => l.type === "refund_out"), l => l.gross);
+  const fees = sum(ledger.filter(l => l.type === "release_out"), l => l.fee);
+  const due = ledger.filter(l => l.type === "release_out" && l.payout_status === "pending");
+
+  let h = `<h2>${t("Admin")}</h2><div class="stats">
+    <div class="stat"><b>${ksh(held)}</b><span>Money being held</span></div><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
+    <div class="stat"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send</span></div><div class="stat"><b>${disputes.length}</b><span>Open disputes</span></div></div>`;
+
+  h += `<h3 style="margin:16px 0 8px">Open disputes</h3>`;
+  if (!disputes.length) h += '<p class="empty">No open disputes.</p>';
+  for (const d of disputes) {
+    const p = projs.find(x => x.id === d.project_id) || {}, m = dms.find(x => x.id === d.milestone_id) || {};
+    const thread = (p.client_id && p.fundi_id) ? await db(sb.from("messages").select("*").or(`and(sender_id.eq.${p.client_id},recipient_id.eq.${p.fundi_id}),and(sender_id.eq.${p.fundi_id},recipient_id.eq.${p.client_id})`).order("created_at", { ascending: false }).limit(8)) : [];
+    h += `<div class="disp"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label || "")} &middot; ${ksh(m.amount)}
+      <div class="meta">Client: ${esc(nm(names, p.client_id))} &middot; Fundi: ${esc(nm(names, p.fundi_id))}</div><p style="margin-top:6px">Reason: ${esc(d.reason || "")}</p>
+      <div class="two"><div><div class="meta"><b>Latest chat</b></div>${thread.length ? thread.slice().reverse().map(x => `<div class="rv"><b>${x.sender_id === p.client_id ? "Client" : "Fundi"}:</b> ${esc(x.body)}</div>`).join("") : '<div class="rv meta">No messages.</div>'}</div>
+      <div><div class="meta"><b>Photos</b></div><div class="pics">${dPhotos.filter(x => x.milestone_id === d.milestone_id).map(x => signed[x.path] ? `<img src="${esc(signed[x.path])}" alt="" data-act="bigpic" data-src="${esc(signed[x.path])}">` : "").join("") || '<span class="meta">No photos.</span>'}</div></div></div>
+      <div class="actions" style="margin-top:8px"><button class="btn btn-green btn-sm" data-act="resolve" data-d="${d.id}" data-dec="release">Release to fundi</button><button class="btn btn-red btn-sm" data-act="resolve" data-d="${d.id}" data-dec="refund">Refund client</button></div></div>`;
+  }
+
+  h += `<h3 style="margin:16px 0 8px">Delivered, client silent for over 3 days</h3>`;
+  h += overdue.length ? overdue.map(m => { const p = projs.find(x => x.id === m.project_id) || {}; return `<div class="proj"><b>${esc(p.title || "Project")}</b> &middot; ${esc(m.label)} &middot; ${ksh(m.amount)}
+      <div class="meta">Delivered ${fmtT(m.updated_at)} &middot; Client: ${esc(nm(names, p.client_id))}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="adminRelease" data-ms="${m.id}">Release to fundi</button></div></div>`; }).join("") : '<p class="empty">Nothing waiting.</p>';
+
+  h += `<h3 style="margin:16px 0 8px">Payouts to send to fundis</h3>`;
+  h += due.length ? `<p class="note">Send each amount to the fundi's M-Pesa number, then tap Mark as paid.</p>` + due.map(l => { const pv = priv.find(x => x.id === l.fundi_id) || {}; return `<div class="proj"><b>${esc(nm(names, l.fundi_id))}</b> &middot; send <b>${ksh(l.net)}</b> to ${esc(pv.mpesa_number || pv.phone || "no number")}
+      <div class="meta">Gross ${ksh(l.gross)}, fee ${ksh(l.fee)} &middot; ${fmtT(l.created_at)}</div><div class="actions" style="margin-top:6px"><button class="btn btn-green btn-sm" data-act="markPaid" data-l="${l.id}">Mark as paid</button></div></div>`; }).join("") : '<p class="empty">No payouts waiting.</p>';
+
+  h += `<h3 style="margin:16px 0 8px">Fundis (${fundis.length})</h3>`;
+  h += fundis.length ? fundis.map(f => { const pv = priv.find(x => x.id === f.id) || {}; return `<div class="proj"><div class="top"><div class="av">${esc(initials(f.name))}</div><div><b>${esc(f.name)}</b> <span class="badge ${f.status === "verified" ? "ok" : f.status === "rejected" ? "bad" : ""}">${esc(f.status)}</span>
+      <div class="meta">${esc(f.area)} &middot; ${f.years} yrs &middot; Phone ${esc(pv.phone || "-")} &middot; M-Pesa ${esc(pv.mpesa_number || "-")}</div></div></div>
+      ${f.bio ? `<p class="meta" style="margin-top:6px">${esc(f.bio)}</p>` : ""}${f.photos.length ? `<div class="pics" style="margin-top:6px">${f.photos.slice(0, 6).map(p => `<img src="${esc(p.url)}" alt="" data-act="bigpic" data-src="${esc(p.url)}">`).join("")}</div>` : '<p class="meta">No photos uploaded.</p>'}
+      <div class="actions" style="margin-top:8px">${f.status !== "verified" ? `<button class="btn btn-green btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="verified">Verify (ID and work checked)</button>` : `<button class="btn btn-ghost btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="pending">Remove verification</button>`}
+      ${f.status !== "rejected" ? `<button class="btn btn-red btn-sm" data-act="adminStatus" data-fundi="${f.id}" data-s="rejected">Reject</button>` : ""}</div></div>`; }).join("") : '<p class="empty">No fundis yet.</p>';
+  return page(h);
+};
+
+/* ================= actions (buttons) ================= */
+const ACTS = {
+  toggleLang() { lang = lang === "en" ? "sw" : "en"; lsSet("ks_lang", lang); refresh(); },
+  toggleTheme() { theme = theme === "dark" ? "light" : "dark"; lsSet("ks_theme", theme); applyTheme(); },
+  modalBackdrop(el, e) { if (e.target === el) closeModal(); },
+  closeModal() { closeModal(); },
+  reload() { render(); },
+  bigpic(el) { openModal(`<img src="${esc(el.dataset.src)}" alt="Photo" style="width:100%;border-radius:12px;margin-top:8px">`); },
+  signupTab(el) {
+    document.querySelectorAll('[data-act="signupTab"]').forEach(b => b.classList.toggle("on", b === el));
+    $("roleIn").value = el.dataset.role;
+    $("fundiBlock").classList.toggle("hidden", el.dataset.role !== "fundi");
+  },
+  useEst() { const v = estimate(); if (v) { $("budget").value = v; toast("Budget set to " + ksh(v)); } },
+  quote(el) {
+    const d = el.dataset;
+    openModal(`<h3>Send your quote</h3><p class="meta">${esc(d.title)} &middot; Client budget ${ksh(d.budget)}</p>
+      <form data-form="quote" data-pid="${d.pid}"><label>Your price (KSh)</label><input name="price" type="number" min="1000" step="500" required value="${esc(d.price || d.budget)}">
+      <label>Message to the client (wood, timeline, what is included)</label><textarea name="message" required>${esc(d.msg || "")}</textarea>
+      <p class="note">If the client accepts, the price is split into 3 milestones: 30% / 40% / 30%. You will be paid ${100 - settings.fee}% of each after the ${settings.fee}% Kazi Safi fee.</p>
+      <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Send quote")}</button></div></form>`);
+  },
+  acceptBid(el) {
+    if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? Other quotes will be declined.")) return;
+    return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
+  },
+  cancelProject(el) {
+    if (!confirm("Cancel this project?")) return;
+    return rpc("fn_cancel_project", { p_project: el.dataset.pid }).then(() => { toast("Project cancelled."); refresh(); });
+  },
+  pay(el) {
+    const d = el.dataset;
+    if (!settings.demo) { openModal(`<h3>Pay ${ksh(d.amt)}</h3><p>Real M-Pesa payments are being connected. This is not available yet.</p>`); return; }
+    openModal(`<h3>Pay ${ksh(d.amt)} <span class="badge">test mode</span></h3>
+      <p class="note">Test mode: no real money moves. In the real version, an M-Pesa prompt comes to your phone and Kazi Safi holds the money until you approve "${esc(d.label)}".</p>
+      <div class="safe-bar">Only pay through Kazi Safi. Money paid outside the app is not protected.</div>
+      <div style="margin-top:12px"><button class="btn btn-green" data-act="confirmPay" data-ms="${d.ms}">Confirm test payment</button></div>`);
+  },
+  confirmPay(el) { return rpc("fn_demo_pay", { p_milestone: el.dataset.ms }).then(() => { closeModal(); toast("Test payment recorded. The fundi can start."); refresh(); }); },
+  start(el) { return rpc("fn_start_work", { p_milestone: el.dataset.ms }).then(() => { toast("Work started."); refresh(); }); },
+  deliver(el) { return rpc("fn_deliver", { p_milestone: el.dataset.ms }).then(() => { toast("Marked as delivered. The client can now approve."); refresh(); }); },
+  approve(el) {
+    if (!confirm("Approve this work and release " + ksh(el.dataset.amt) + " to the fundi? This cannot be undone.")) return;
+    return rpc("fn_approve", { p_milestone: el.dataset.ms }).then(() => { toast("Money released to the fundi. Kazi safi!"); refresh(); });
+  },
+  dispute(el) {
+    openModal(`<h3>Raise a dispute</h3><p class="note">Kazi Safi will review the chat and photos. The money stays held until a decision is made.</p>
+      <form data-form="dispute" data-ms="${el.dataset.ms}"><label>What is wrong?</label><textarea name="reason" required minlength="5" placeholder="e.g. The wood is not mahogany as agreed"></textarea>
+      <div style="margin-top:12px"><button class="btn btn-red" type="submit">Submit dispute</button></div></form>`);
+  },
+  resolve(el) {
+    if (!confirm((el.dataset.dec === "release" ? "Release the money to the fundi" : "Refund the client") + "? This is final.")) return;
+    return rpc("fn_resolve_dispute", { p_dispute: el.dataset.d, p_decision: el.dataset.dec }).then(() => { toast("Dispute resolved."); refresh(); });
+  },
+  adminRelease(el) {
+    if (!confirm("Release this money to the fundi?")) return;
+    return rpc("fn_admin_release", { p_milestone: el.dataset.ms }).then(() => { toast("Released."); refresh(); });
+  },
+  markPaid(el) { return rpc("fn_mark_paid", { p_ledger: el.dataset.l }).then(() => { toast("Marked as paid."); refresh(); }); },
+  adminStatus(el) {
+    const s = el.dataset.s, ok = s === "verified";
+    return rpc("fn_set_fundi_status", { p_fundi: el.dataset.fundi, p_status: s, p_id_checked: ok, p_work_reviewed: ok }).then(() => { toast("Updated."); refresh(); });
+  },
+  async delPhoto(el) {
+    if (!confirm("Delete this photo?")) return;
+    await sb.storage.from("portfolio").remove([el.dataset.path]);
+    await db(sb.from("fundi_photos").delete().eq("id", el.dataset.id));
+    toast("Photo deleted."); refresh();
+  }
+};
+
+/* ================= forms ================= */
+const normPhone = s => { s = String(s || "").replace(/[\s\-().]/g, ""); if (s.startsWith("+")) s = s.slice(1); if (s.startsWith("0")) s = "254" + s.slice(1); return s; };
+const validPhone = s => /^254[17]\d{8}$/.test(s);
+const FORMS = {
+  async login(f) {
+    const d = new FormData(f);
+    const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
+    if (error) throw error;
+    const next = f.dataset.next;
+    setTimeout(() => { location.hash = next && next.startsWith("/") ? "#" + next : "#/"; }, 0);
+  },
+  async forgot(f) {
+    const d = new FormData(f);
+    const { error } = await sb.auth.resetPasswordForEmail(String(d.get("email")).trim(), { redirectTo: location.href.split("#")[0] });
+    if (error) throw error;
+    f.innerHTML = '<p>If that email has an account, a reset link is on its way. Check your inbox.</p>';
+  },
+  async reset(f) {
+    const d = new FormData(f);
+    const { error } = await sb.auth.updateUser({ password: String(d.get("password")) });
+    if (error) throw error;
+    toast("Password updated."); location.hash = "#/";
+  },
+  async signup(f) {
+    const d = new FormData(f), role = d.get("role") === "fundi" ? "fundi" : "client";
+    const phone = normPhone(d.get("phone"));
+    if (!validPhone(phone)) throw new Error("Enter a valid Kenyan phone number, e.g. 0712 345 678.");
+    let mpesa = normPhone(d.get("mpesa") || d.get("phone"));
+    if (!validPhone(mpesa)) throw new Error("Enter a valid M-Pesa number.");
+    const specs = d.getAll("spec");
+    if (role === "fundi" && !specs.length) throw new Error("Pick at least one thing you make.");
+    const meta = { role, full_name: String(d.get("full_name")).trim(), area: String(d.get("area")).trim(), phone, mpesa_number: mpesa };
+    if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
+    const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta } });
+    if (error) throw error;
+    if (data.session) { setTimeout(() => { location.hash = role === "fundi" ? "#/profile" : "#/post"; }, 0); toast(role === "fundi" ? "Welcome! Now add photos of your work." : "Welcome to Kazi Safi!"); }
+    else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
+  },
+  async post(f) {
+    const d = new FormData(f);
+    const id = await rpc("fn_create_project", {
+      p_title: String(d.get("title")).trim(), p_category: d.get("category"), p_area: String(d.get("area")).trim(), p_budget: parseInt(d.get("budget"), 10),
+      p_deadline: d.get("deadline") || null, p_details: String(d.get("details") || "").trim(), p_fundi_id: d.get("fundi") || null
+    });
+    toast("Job posted."); location.hash = "#/project/" + id;
+  },
+  async quote(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_bid", { p_project: f.dataset.pid, p_price: parseInt(d.get("price"), 10), p_message: String(d.get("message")).trim() });
+    closeModal(); toast("Quote sent."); refresh();
+  },
+  async dispute(f) {
+    const d = new FormData(f);
+    await rpc("fn_raise_dispute", { p_milestone: f.dataset.ms, p_reason: String(d.get("reason")).trim() });
+    closeModal(); toast("Dispute opened. Kazi Safi will review it."); refresh();
+  },
+  async review(f) {
+    const d = new FormData(f);
+    await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
+    toast("Thank you for your review."); refresh();
+  },
+  async chat(f) {
+    const d = new FormData(f), body = String(d.get("body")).trim();
+    if (!body) return;
+    const row = { sender_id: me.id, recipient_id: f.dataset.to, body };
+    if (UUID.test(f.dataset.pid || "")) row.project_id = f.dataset.pid;
+    await db(sb.from("messages").insert(row));
+    if (/(\+?254\d{9})|(\b0[17]\d{8}\b)|\bcash\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
+    f.reset();
+    if (window.__ksRedraw) await window.__ksRedraw();
+  },
+  async profile(f) {
+    const d = new FormData(f);
+    await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
+    const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
+    if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
+    const upd = { phone: phone || null };
+    if (me.role === "fundi") { const mp = String(d.get("mpesa") || "").trim() ? normPhone(d.get("mpesa")) : ""; if (mp && !validPhone(mp)) throw new Error("Enter a valid M-Pesa number."); upd.mpesa_number = mp || null; }
+    await db(sb.from("user_private").update(upd).eq("id", me.id));
+    if (me.role === "fundi") {
+      const specs = d.getAll("spec");
+      if (!specs.length) throw new Error("Pick at least one thing you make.");
+      await db(sb.from("fundi_profiles").update({ bio: String(d.get("bio") || "").trim(), specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0) }).eq("id", me.id));
+    }
+    await loadMe(); toast("Saved."); refresh();
+  }
+};
+
+/* ================= file inputs and selects ================= */
+const CHANGES = {
+  est() { estimate(); },
+  async progressPhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    toast("Uploading photo...");
+    const blob = await compress(file);
+    const path = el.dataset.pid + "/" + el.dataset.ms + "-" + Date.now() + ".jpg";
+    await upload("progress", path, blob);
+    await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
+    toast("Photo added."); refresh();
+  },
+  async portfolioPhoto(el) {
+    const file = el.files && el.files[0]; if (!file) return;
+    toast("Uploading photo...");
+    const blob = await compress(file);
+    const path = me.id + "/" + Date.now() + ".jpg";
+    await upload("portfolio", path, blob);
+    await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
+    toast("Photo added."); refresh();
+  }
+};
+
+document.addEventListener("click", async e => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const fn = ACTS[el.dataset.act]; if (!fn) return;
+  if (el.tagName === "A" && !el.getAttribute("href")) e.preventDefault();
+  try { await fn(el, e); } catch (err) { console.error(err); toast(niceErr(err)); }
+});
+document.addEventListener("submit", async e => {
+  const f = e.target.closest("[data-form]"); if (!f) return;
+  e.preventDefault();
+  const fn = FORMS[f.dataset.form]; if (!fn) return;
+  const btns = f.querySelectorAll("button[type=submit]"); btns.forEach(b => b.disabled = true);
+  try { await fn(f); } catch (err) { console.error(err); toast(niceErr(err)); }
+  finally { btns.forEach(b => b.disabled = false); }
+});
+document.addEventListener("change", async e => {
+  const el = e.target.closest("[data-change]"); if (!el) return;
+  const fn = CHANGES[el.dataset.change]; if (!fn) return;
+  try { await fn(el); } catch (err) { console.error(err); toast(niceErr(err)); }
+  if (el.type === "file") el.value = "";
+});
+document.addEventListener("change", e => { if (e.target && e.target.id === "cat" && $("eOut")) estimate(); });
+
+/* ================= start ================= */
+async function init() {
+  applyTheme(); applyLangBtn();
+  window.addEventListener("hashchange", () => render());
+  if (configured() && window.supabase) {
+    try {
+      sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
+      const s = await sb.auth.getSession(); session = s.data.session;
+      await Promise.all([loadMe(), loadSettings()]);
+      sb.auth.onAuthStateChange((ev, s2) => {
+        setTimeout(async () => {
+          session = s2; await loadMe();
+          if (ev === "PASSWORD_RECOVERY") location.hash = "#/reset";
+          if (ev === "SIGNED_IN" || ev === "SIGNED_OUT" || ev === "USER_UPDATED" || ev === "PASSWORD_RECOVERY") render({ keep: true });
+        }, 0);
+      });
+    } catch (e) { console.error(e); }
+  }
+  render();
+}
+init();
+})();

@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Local backups
+*.backup
+*.stage1-backup
+
+# SQL backup files
+*.backup.sql
+*.stage1-backup.sql

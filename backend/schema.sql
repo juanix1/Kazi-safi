@@ -1,0 +1,540 @@
+-- =====================================================================
+-- Kazi Safi: database schema for Supabase (PostgreSQL)
+-- Run this whole file once in Supabase: SQL Editor > New query > Run.
+--
+-- Safety design:
+--  * Money state (unpaid > secured > working > delivered > released) can
+--    ONLY change through the fn_* functions below, never by direct edits.
+--  * Phone numbers live in a private table and are never public.
+--  * Chat messages hide phone numbers, so deals stay inside the app.
+--  * Payments are in DEMO mode until a licensed payment partner is wired in.
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------- settings ----------
+create table public.app_settings (
+  key   text primary key,
+  value text not null
+);
+insert into public.app_settings(key, value) values
+  ('demo_payments', 'true'),   -- set to 'false' once real M-Pesa escrow is connected
+  ('fee_percent',   '7');
+
+-- ---------- people ----------
+create table public.profiles (
+  id         uuid primary key references auth.users(id) on delete cascade,
+  role       text not null check (role in ('client','fundi','admin')),
+  full_name  text not null,
+  area       text,
+  created_at timestamptz not null default now()
+);
+
+-- private: phone and M-Pesa number (never shown to other users)
+create table public.user_private (
+  id           uuid primary key references public.profiles(id) on delete cascade,
+  phone        text,
+  mpesa_number text
+);
+
+create table public.fundi_profiles (
+  id               uuid primary key references public.profiles(id) on delete cascade,
+  bio              text,
+  specialities     text[] not null default '{}',
+  years_experience int not null default 0,
+  status           text not null default 'pending' check (status in ('pending','verified','rejected')),
+  id_checked       boolean not null default false,
+  work_reviewed    boolean not null default false,
+  created_at       timestamptz not null default now()
+);
+
+create table public.fundi_photos (
+  id         uuid primary key default gen_random_uuid(),
+  fundi_id   uuid not null references public.fundi_profiles(id) on delete cascade,
+  path       text not null,           -- file path inside the 'portfolio' bucket
+  caption    text,
+  category   text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------- jobs ----------
+create table public.projects (
+  id         uuid primary key default gen_random_uuid(),
+  client_id  uuid not null references public.profiles(id),
+  fundi_id   uuid references public.profiles(id),
+  title      text not null check (length(title) between 3 and 140),
+  category   text not null,
+  area       text not null,
+  budget     int  not null check (budget >= 1000),
+  deadline   date,
+  details    text,
+  status     text not null default 'open' check (status in ('open','hired','completed','cancelled')),
+  created_at timestamptz not null default now()
+);
+
+create table public.bids (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  fundi_id   uuid not null references public.profiles(id),
+  price      int  not null check (price >= 1000),
+  message    text,
+  status     text not null default 'pending' check (status in ('pending','accepted','rejected')),
+  created_at timestamptz not null default now(),
+  unique (project_id, fundi_id)
+);
+
+create table public.milestones (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  idx        int  not null,
+  label      text not null,
+  pct        int  not null,
+  amount     int  not null,
+  status     text not null default 'unpaid'
+             check (status in ('unpaid','secured','working','delivered','disputed','released','refunded')),
+  updated_at timestamptz not null default now(),
+  unique (project_id, idx)
+);
+
+create table public.progress_photos (
+  id           uuid primary key default gen_random_uuid(),
+  project_id   uuid not null references public.projects(id) on delete cascade,
+  milestone_id uuid not null references public.milestones(id) on delete cascade,
+  path         text not null,         -- file path inside the 'progress' bucket
+  uploaded_by  uuid not null references public.profiles(id),
+  created_at   timestamptz not null default now()
+);
+
+create table public.messages (
+  id           uuid primary key default gen_random_uuid(),
+  sender_id    uuid not null references public.profiles(id),
+  recipient_id uuid not null references public.profiles(id),
+  project_id   uuid references public.projects(id) on delete set null,
+  body         text not null check (length(body) between 1 and 2000),
+  created_at   timestamptz not null default now(),
+  check (sender_id <> recipient_id)
+);
+create index messages_pair_idx on public.messages (sender_id, recipient_id, created_at);
+
+create table public.disputes (
+  id           uuid primary key default gen_random_uuid(),
+  project_id   uuid not null references public.projects(id) on delete cascade,
+  milestone_id uuid not null references public.milestones(id) on delete cascade,
+  raised_by    uuid not null references public.profiles(id),
+  reason       text,
+  status       text not null default 'open' check (status in ('open','resolved')),
+  decision     text check (decision in ('release','refund')),
+  resolved_by  uuid references public.profiles(id),
+  created_at   timestamptz not null default now(),
+  resolved_at  timestamptz
+);
+
+create table public.reviews (
+  id         uuid primary key default gen_random_uuid(),
+  project_id uuid not null unique references public.projects(id) on delete cascade,
+  client_id  uuid not null references public.profiles(id),
+  fundi_id   uuid not null references public.profiles(id),
+  rating     int  not null check (rating between 1 and 5),
+  body       text,
+  created_at timestamptz not null default now()
+);
+
+-- money record: what is held, what is owed to fundis, our fee
+create table public.ledger (
+  id            uuid primary key default gen_random_uuid(),
+  milestone_id  uuid not null references public.milestones(id),
+  project_id    uuid not null references public.projects(id),
+  fundi_id      uuid references public.profiles(id),
+  type          text not null check (type in ('secured_in','release_out','refund_out')),
+  gross         int not null,
+  fee           int not null default 0,
+  net           int not null,
+  payout_status text not null default 'pending' check (payout_status in ('pending','paid','n/a')),
+  created_at    timestamptz not null default now()
+);
+
+create view public.fundi_ratings with (security_invoker = true) as
+  select fundi_id, round(avg(rating)::numeric, 1) as avg_rating, count(*)::int as review_count
+  from public.reviews group by fundi_id;
+
+-- ---------- helpers ----------
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
+$$;
+
+-- new sign-up: build profile (+ private details, + fundi profile) from sign-up data
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_role text; v_meta jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+begin
+  v_role := case when v_meta->>'role' = 'fundi' then 'fundi' else 'client' end;  -- nobody can sign up as admin
+  insert into public.profiles(id, role, full_name, area)
+    values (new.id, v_role, coalesce(nullif(v_meta->>'full_name',''), 'New user'), v_meta->>'area');
+  insert into public.user_private(id, phone, mpesa_number)
+    values (new.id, v_meta->>'phone', v_meta->>'mpesa_number');
+  if v_role = 'fundi' then
+    insert into public.fundi_profiles(id, bio, specialities, years_experience)
+      values (new.id,
+              v_meta->>'bio',
+              array(select jsonb_array_elements_text(coalesce(v_meta->'specialities', '[]'::jsonb))),
+              coalesce((v_meta->>'years_experience')::int, 0));
+  end if;
+  return new;
+end $$;
+
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- hide phone numbers in chat so deals stay inside the app
+create or replace function public.mask_contacts() returns trigger
+language plpgsql as $$
+begin
+  new.body := regexp_replace(new.body,
+    '(\+?254|0)[ .-]?[17]([ .-]?[0-9]){8}',
+    '[number hidden: keep chats and payments in the app]', 'g');
+  return new;
+end $$;
+
+create trigger messages_mask_contacts
+  before insert on public.messages
+  for each row execute function public.mask_contacts();
+
+-- split a job price into 30% / 40% / 30%
+create or replace function public._make_milestones(p_project uuid, p_total int) returns void
+language plpgsql security definer set search_path = public as $$
+declare a1 int := round(p_total * 0.30); a2 int := round(p_total * 0.40);
+begin
+  insert into public.milestones(project_id, idx, label, pct, amount) values
+    (p_project, 0, 'Deposit (start)', 30, a1),
+    (p_project, 1, 'Production',      40, a2),
+    (p_project, 2, 'Delivery',        30, p_total - a1 - a2);
+end $$;
+
+-- ---------- row level security ----------
+alter table public.app_settings    enable row level security;
+alter table public.profiles        enable row level security;
+alter table public.user_private    enable row level security;
+alter table public.fundi_profiles  enable row level security;
+alter table public.fundi_photos    enable row level security;
+alter table public.projects        enable row level security;
+alter table public.bids            enable row level security;
+alter table public.milestones      enable row level security;
+alter table public.progress_photos enable row level security;
+alter table public.messages        enable row level security;
+alter table public.disputes        enable row level security;
+alter table public.reviews         enable row level security;
+alter table public.ledger          enable row level security;
+
+create policy settings_read on public.app_settings for select using (true);
+
+create policy profiles_read on public.profiles for select using (
+  role = 'fundi' or id = auth.uid() or public.is_admin()
+  or exists (select 1 from public.projects p
+             where p.client_id = profiles.id
+               and (p.fundi_id = auth.uid()
+                    or (p.status = 'open' and exists (select 1 from public.fundi_profiles f where f.id = auth.uid()))))
+  or exists (select 1 from public.projects p where p.fundi_id = profiles.id and p.client_id = auth.uid())
+);
+create policy profiles_update on public.profiles for update using (id = auth.uid());
+revoke update on public.profiles from authenticated;
+grant  update (full_name, area) on public.profiles to authenticated;
+
+create policy private_read   on public.user_private for select using (id = auth.uid() or public.is_admin());
+create policy private_update on public.user_private for update using (id = auth.uid());
+revoke update on public.user_private from authenticated;
+grant  update (phone, mpesa_number) on public.user_private to authenticated;
+
+create policy fundi_read on public.fundi_profiles for select using (
+  status in ('pending','verified') or id = auth.uid() or public.is_admin());
+create policy fundi_update on public.fundi_profiles for update using (id = auth.uid());
+revoke update on public.fundi_profiles from authenticated;
+grant  update (bio, specialities, years_experience) on public.fundi_profiles to authenticated;
+
+create policy photos_read   on public.fundi_photos for select using (true);
+create policy photos_insert on public.fundi_photos for insert with check (fundi_id = auth.uid());
+create policy photos_delete on public.fundi_photos for delete using (fundi_id = auth.uid());
+
+create policy projects_read on public.projects for select using (
+  client_id = auth.uid() or fundi_id = auth.uid() or public.is_admin()
+  or (status = 'open' and exists (select 1 from public.fundi_profiles f where f.id = auth.uid())));
+
+create policy bids_read on public.bids for select using (
+  fundi_id = auth.uid() or public.is_admin()
+  or exists (select 1 from public.projects p where p.id = bids.project_id and p.client_id = auth.uid()));
+
+create policy milestones_read on public.milestones for select using (
+  exists (select 1 from public.projects p where p.id = milestones.project_id
+          and (p.client_id = auth.uid() or p.fundi_id = auth.uid() or public.is_admin())));
+
+create policy pphotos_read on public.progress_photos for select using (
+  exists (select 1 from public.projects p where p.id = progress_photos.project_id
+          and (p.client_id = auth.uid() or p.fundi_id = auth.uid() or public.is_admin())));
+create policy pphotos_insert on public.progress_photos for insert with check (
+  uploaded_by = auth.uid()
+  and exists (select 1 from public.milestones m join public.projects p on p.id = m.project_id
+              where m.id = progress_photos.milestone_id and p.id = progress_photos.project_id
+                and p.fundi_id = auth.uid() and m.status = 'working'));
+
+create policy messages_read   on public.messages for select using (
+  sender_id = auth.uid() or recipient_id = auth.uid() or public.is_admin());
+create policy messages_insert on public.messages for insert with check (sender_id = auth.uid());
+
+create policy disputes_read on public.disputes for select using (
+  public.is_admin() or exists (select 1 from public.projects p where p.id = disputes.project_id
+                               and (p.client_id = auth.uid() or p.fundi_id = auth.uid())));
+
+create policy reviews_read on public.reviews for select using (true);
+
+create policy ledger_read on public.ledger for select using (
+  public.is_admin() or fundi_id = auth.uid()
+  or exists (select 1 from public.projects p where p.id = ledger.project_id and p.client_id = auth.uid()));
+
+-- (no insert/update policies on projects, bids, milestones, disputes, reviews, ledger:
+--  they change ONLY through the functions below)
+
+-- ---------- the safe steps (the only way money state can change) ----------
+create or replace function public.fn_create_project(
+  p_title text, p_category text, p_area text, p_budget int, p_deadline date, p_details text,
+  p_fundi_id uuid default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not exists (select 1 from profiles where id = auth.uid() and role = 'client') then
+    raise exception 'Only clients can post projects';
+  end if;
+  if p_fundi_id is not null and not exists (
+       select 1 from fundi_profiles where id = p_fundi_id and status in ('pending','verified')) then
+    raise exception 'That fundi was not found';
+  end if;
+  insert into projects(client_id, fundi_id, title, category, area, budget, deadline, details, status)
+  values (auth.uid(), p_fundi_id, p_title, p_category, p_area, p_budget, p_deadline, p_details,
+          case when p_fundi_id is null then 'open' else 'hired' end)
+  returning id into v_id;
+  if p_fundi_id is not null then perform _make_milestones(v_id, p_budget); end if;
+  return v_id;
+end $$;
+
+create or replace function public.fn_submit_bid(p_project uuid, p_price int, p_message text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid;
+begin
+  if not exists (select 1 from fundi_profiles where id = auth.uid() and status in ('pending','verified')) then
+    raise exception 'Only fundis can send quotes';
+  end if;
+  if not exists (select 1 from projects where id = p_project and status = 'open') then
+    raise exception 'This project is not open';
+  end if;
+  insert into bids(project_id, fundi_id, price, message) values (p_project, auth.uid(), p_price, p_message)
+  on conflict (project_id, fundi_id) do update set price = excluded.price, message = excluded.message
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.fn_accept_bid(p_bid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare b bids%rowtype; p projects%rowtype;
+begin
+  select * into b from bids where id = p_bid;
+  select * into p from projects where id = b.project_id;
+  if p.client_id <> auth.uid() then raise exception 'Not your project'; end if;
+  if p.status <> 'open' then raise exception 'Project is no longer open'; end if;
+  update projects set fundi_id = b.fundi_id, budget = b.price, status = 'hired' where id = p.id;
+  perform _make_milestones(p.id, b.price);
+  update bids set status = 'accepted' where id = b.id;
+  update bids set status = 'rejected' where project_id = p.id and id <> b.id;
+end $$;
+
+create or replace function public.fn_cancel_project(p_project uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from projects where id = p_project and client_id = auth.uid()
+                 and status in ('open','hired')) then raise exception 'Cannot cancel this project'; end if;
+  if exists (select 1 from milestones where project_id = p_project and status <> 'unpaid') then
+    raise exception 'Money is already involved. Please raise a dispute instead.';
+  end if;
+  update projects set status = 'cancelled' where id = p_project;
+end $$;
+
+-- DEMO payment: only works while app_settings.demo_payments = 'true'.
+-- Real payments: a server function (edge function) will mark the milestone 'secured' after M-Pesa confirms.
+create or replace function public.fn_demo_pay(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype; p projects%rowtype;
+begin
+  if (select value from app_settings where key = 'demo_payments') <> 'true' then
+    raise exception 'Demo payments are switched off';
+  end if;
+  select * into m from milestones where id = p_milestone;
+  select * into p from projects where id = m.project_id;
+  if p.client_id <> auth.uid() then raise exception 'Not your project'; end if;
+  if m.status <> 'unpaid' then raise exception 'Already paid'; end if;
+  if exists (select 1 from milestones x where x.project_id = m.project_id and x.idx < m.idx and x.status <> 'released') then
+    raise exception 'Finish the earlier milestone first';
+  end if;
+  update milestones set status = 'secured', updated_at = now() where id = m.id;
+  insert into ledger(milestone_id, project_id, fundi_id, type, gross, fee, net, payout_status)
+    values (m.id, m.project_id, p.fundi_id, 'secured_in', m.amount, 0, m.amount, 'n/a');
+end $$;
+
+create or replace function public.fn_start_work(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype;
+begin
+  select * into m from milestones where id = p_milestone;
+  if not exists (select 1 from projects where id = m.project_id and fundi_id = auth.uid()) then
+    raise exception 'Not your job'; end if;
+  if m.status <> 'secured' then raise exception 'Money must be secured first'; end if;
+  update milestones set status = 'working', updated_at = now() where id = m.id;
+end $$;
+
+create or replace function public.fn_deliver(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype;
+begin
+  select * into m from milestones where id = p_milestone;
+  if not exists (select 1 from projects where id = m.project_id and fundi_id = auth.uid()) then
+    raise exception 'Not your job'; end if;
+  if m.status <> 'working' then raise exception 'Work has not started'; end if;
+  if not exists (select 1 from progress_photos where milestone_id = m.id) then
+    raise exception 'Add at least one progress photo first';
+  end if;
+  update milestones set status = 'delivered', updated_at = now() where id = m.id;
+end $$;
+
+create or replace function public._release(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype; p projects%rowtype; v_fee int;
+begin
+  select * into m from milestones where id = p_milestone;
+  select * into p from projects where id = m.project_id;
+  v_fee := round(m.amount * (select value::numeric from app_settings where key = 'fee_percent') / 100);
+  update milestones set status = 'released', updated_at = now() where id = m.id;
+  insert into ledger(milestone_id, project_id, fundi_id, type, gross, fee, net)
+    values (m.id, m.project_id, p.fundi_id, 'release_out', m.amount, v_fee, m.amount - v_fee);
+  if not exists (select 1 from milestones where project_id = p.id and status <> 'released') then
+    update projects set status = 'completed' where id = p.id;
+  end if;
+end $$;
+
+create or replace function public.fn_approve(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype;
+begin
+  select * into m from milestones where id = p_milestone;
+  if not exists (select 1 from projects where id = m.project_id and client_id = auth.uid()) then
+    raise exception 'Not your project'; end if;
+  if m.status <> 'delivered' then raise exception 'Nothing to approve yet'; end if;
+  perform _release(m.id);
+end $$;
+
+create or replace function public.fn_raise_dispute(p_milestone uuid, p_reason text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype; v_id uuid;
+begin
+  select * into m from milestones where id = p_milestone;
+  if not exists (select 1 from projects where id = m.project_id and client_id = auth.uid()) then
+    raise exception 'Not your project'; end if;
+  if m.status <> 'delivered' then raise exception 'You can only dispute delivered work'; end if;
+  update milestones set status = 'disputed', updated_at = now() where id = m.id;
+  insert into disputes(project_id, milestone_id, raised_by, reason)
+    values (m.project_id, m.id, auth.uid(), p_reason) returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.fn_resolve_dispute(p_dispute uuid, p_decision text) returns void
+language plpgsql security definer set search_path = public as $$
+declare d disputes%rowtype; m milestones%rowtype; p projects%rowtype;
+begin
+  if not public.is_admin() then raise exception 'Admins only'; end if;
+  if p_decision not in ('release','refund') then raise exception 'Decision must be release or refund'; end if;
+  select * into d from disputes where id = p_dispute and status = 'open';
+  if not found then raise exception 'Dispute not found or already closed'; end if;
+  select * into m from milestones where id = d.milestone_id;
+  select * into p from projects where id = m.project_id;
+  if p_decision = 'release' then
+    perform _release(m.id);
+  else
+    update milestones set status = 'refunded', updated_at = now() where id = m.id;
+    insert into ledger(milestone_id, project_id, fundi_id, type, gross, fee, net)
+      values (m.id, m.project_id, p.fundi_id, 'refund_out', m.amount, 0, m.amount);
+    update projects set status = 'cancelled' where id = p.id;
+  end if;
+  update disputes set status = 'resolved', decision = p_decision, resolved_by = auth.uid(), resolved_at = now()
+    where id = d.id;
+end $$;
+
+create or replace function public.fn_submit_review(p_project uuid, p_rating int, p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare p projects%rowtype;
+begin
+  select * into p from projects where id = p_project;
+  if p.client_id <> auth.uid() then raise exception 'Not your project'; end if;
+  if p.status <> 'completed' then raise exception 'You can review only after the project is completed'; end if;
+  if exists (select 1 from reviews where project_id = p.id) then raise exception 'You already reviewed this project'; end if;
+  insert into reviews(project_id, client_id, fundi_id, rating, body) values (p.id, auth.uid(), p.fundi_id, p_rating, p_body);
+end $$;
+
+create or replace function public.fn_set_fundi_status(p_fundi uuid, p_status text, p_id_checked boolean, p_work_reviewed boolean)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only'; end if;
+  update fundi_profiles set status = p_status, id_checked = p_id_checked, work_reviewed = p_work_reviewed where id = p_fundi;
+end $$;
+
+-- admin: release money when the client stayed silent for 3 days after delivery
+create or replace function public.fn_admin_release(p_milestone uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare m milestones%rowtype;
+begin
+  if not public.is_admin() then raise exception 'Admins only'; end if;
+  select * into m from milestones where id = p_milestone;
+  if not found or m.status <> 'delivered' then raise exception 'This milestone is not waiting for approval'; end if;
+  if m.updated_at > now() - interval '3 days' then raise exception 'The client still has time to respond (3 days)'; end if;
+  perform _release(m.id);
+end $$;
+
+-- admin: record that a payout was sent to the fundi's M-Pesa
+create or replace function public.fn_mark_paid(p_ledger uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admins only'; end if;
+  update ledger set payout_status = 'paid' where id = p_ledger and type = 'release_out' and payout_status = 'pending';
+  if not found then raise exception 'Nothing to mark as paid'; end if;
+end $$;
+
+-- only signed-in users can run the functions (is_admin is also needed by the public listing rules)
+revoke execute on all functions in schema public from public, anon;
+grant  execute on all functions in schema public to authenticated;
+grant  execute on function public.is_admin() to anon;
+
+-- SECURITY: internal helpers must never be callable from the app, only from the safe functions above.
+revoke execute on function public._release(uuid), public._make_milestones(uuid, int),
+                           public.handle_new_user(), public.mask_contacts()
+  from public, anon, authenticated;
+
+-- ---------- photo storage ----------
+insert into storage.buckets (id, name, public) values
+  ('portfolio', 'portfolio', true),    -- fundi work photos: public
+  ('progress',  'progress',  false)    -- project progress photos: only the client, the fundi and admin
+on conflict (id) do nothing;
+
+create policy portfolio_read   on storage.objects for select using (bucket_id = 'portfolio');
+create policy portfolio_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'portfolio' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy portfolio_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'portfolio' and (storage.foldername(name))[1] = auth.uid()::text);
+
+create policy progress_read on storage.objects for select to authenticated using (
+  bucket_id = 'progress' and exists (
+    select 1 from public.projects p
+    where p.id::text = (storage.foldername(name))[1]
+      and (p.client_id = auth.uid() or p.fundi_id = auth.uid() or public.is_admin())));
+create policy progress_insert on storage.objects for insert to authenticated with check (
+  bucket_id = 'progress' and exists (
+    select 1 from public.projects p
+    where p.id::text = (storage.foldername(name))[1] and p.fundi_id = auth.uid()));
+
+-- ---------- live chat ----------
+alter publication supabase_realtime add table public.messages;
