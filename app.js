@@ -377,10 +377,15 @@ VIEWS.signup = async r => {
 /* ---------- fundis ---------- */
 VIEWS.fundis = async () => {
   const list = await loadFundis(false);
-  let filter = "All", map = null, markerLayer = null;
+  let filter = "All", search = "", sort = "recommended", map = null, markerLayer = null;
   const draw = () => {
-    const shown = list.filter(f => filter === "All" || f.specialities.includes(filter));
-    $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No fundis in this category yet. Check back soon.</p>';
+    const q = search.trim().toLowerCase();
+    let shown = list.filter(f => (filter === "All" || f.specialities.includes(filter)) &&
+      (!q || f.name.toLowerCase().includes(q) || f.area.toLowerCase().includes(q) || f.specialities.some(x => x.toLowerCase().includes(q))));
+    if (sort === "rating") shown = shown.slice().sort((a,b) => b.rating - a.rating || b.reviews - a.reviews);
+    if (sort === "experience") shown = shown.slice().sort((a,b) => b.years - a.years || b.rating - a.rating);
+    if (sort === "reviews") shown = shown.slice().sort((a,b) => b.reviews - a.reviews || b.rating - a.rating);
+    $("fundiGrid").innerHTML = shown.length ? shown.map(fundiCard).join("") : '<p class="empty">No verified fundis match those filters. Try another name, area or category.</p>';
     $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
     if (map && markerLayer) {
       markerLayer.clearLayers();
@@ -399,6 +404,8 @@ VIEWS.fundis = async () => {
   };
   afterRender = () => {
     $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } };
+    $("fundiSearch").addEventListener("input", e => { search = e.target.value; draw(); });
+    $("fundiSort").addEventListener("change", e => { sort = e.target.value; draw(); });
     if (window.L && $("fundiMap")) {
       map = L.map("fundiMap").setView([-1.22, 36.88], 10);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -413,7 +420,8 @@ VIEWS.fundis = async () => {
   };
   return page(`<h2>${t("Find a fundi you can trust")}</h2><p class="sub">Every fundi is checked by Kazi Safi before getting the Verified badge.</p>
     <div class="map-panel"><b>Nearby verified fundis</b><p class="map-note">Pins show approximate service areas, not personal home addresses. Tap a pin to view the fundi's profile.</p><div id="fundiMap" role="application" aria-label="Map of verified fundis"></div><p class="map-note" id="mapCount" aria-live="polite">Loading map...</p></div>
-    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div>
+    <div class="row" style="margin:14px 0"><div><label for="fundiSearch">Search by fundi name, service area or skill</label><input id="fundiSearch" type="search" placeholder="e.g. Ruiru, sofas, John"></div><div><label for="fundiSort">Sort fundis</label><select id="fundiSort"><option value="recommended">Recommended</option><option value="rating">Highest rated</option><option value="reviews">Most reviews</option><option value="experience">Most experience</option></select></div></div>
+    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     <div class="grid" id="fundiGrid"></div>`);
 };
 
