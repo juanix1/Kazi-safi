@@ -727,10 +727,10 @@ VIEWS.project = async r => {
       const mp = photos.filter(x => x.milestone_id === m.id);
       let act = "";
       if (isClient) {
-        if (m.status === "unpaid" && prevDone && p.status === "hired") act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay ${ksh(m.amount)}</button>`;
+        if (m.status === "unpaid" && prevDone && p.status === "hired") act = settings.demo ? `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>` : '<span class="meta">M-Pesa checkout is not active yet. Do not send money outside Kazi Safi.</span>';
         else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
-        else if (m.status === "delivered") act = `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">${t("Approve and release money")}</button> <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
+        else if (m.status === "delivered") act = (settings.demo ? `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">Test approval</button>` : '<span class="meta">Delivery recorded. Payout is disabled until a matching customer payment and approved payment-partner arrangement are confirmed.</span>') + ` <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
       } else if (isFundi) {
         if (m.status === "unpaid") act = '<span class="meta">Waiting for the client to pay this milestone.</span>';
         else if (m.status === "secured") act = `<button class="btn btn-green btn-sm" data-act="start" data-ms="${m.id}">${t("Start work")}</button>`;
@@ -1158,7 +1158,7 @@ const ACTS = {
     return rpc("fn_approve", { p_milestone: el.dataset.ms }).then(() => { toast("Money released to the fundi. Kazi safi!"); refresh(); });
   },
   dispute(el) {
-    openModal(`<h3>Raise a dispute</h3><p class="note">Kazi Safi will review the chat and photos. The money stays held until a decision is made.</p>
+    openModal(`<h3>Raise a dispute</h3><p class="note">Kazi Safi will review the project evidence. In this beta, no customer funds are held by the platform, so this report does not trigger a refund or payout.</p>
       <form data-form="dispute" data-ms="${el.dataset.ms}"><label>What is wrong?</label><textarea name="reason" required minlength="5" placeholder="e.g. The wood is not mahogany as agreed"></textarea>
       <div style="margin-top:12px"><button class="btn btn-red" type="submit">Submit dispute</button></div></form>`);
   },
