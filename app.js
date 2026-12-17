@@ -30,7 +30,7 @@ const CATS = [
 const BASE = {
   "Beds": 25000, "Bedside tables": 6500, "Headboards": 12000, "Wardrobes": 35000,
   "Walk-in closets": 85000, "Chest of drawers": 18000, "Sofas": 45000, "L-shaped sofas": 65000,
-  " sofa repair and re-upholstery": 18000, "Dining tables": 22000, "Dining sets": 55000,
+  "Sofa repair and re-upholstery": 18000, "Dining tables": 22000, "Dining sets": 55000,
   "Coffee tables": 12000, "Console tables": 14000, "Side tables": 7000, "TV stands and wall units": 24000,
   "Bookshelves": 18000, "Study desks": 16000, "Office desks": 22000, "Office chairs": 9000,
   "Reception desks": 35000, "Cabinets and cupboards": 25000, "Kitchen cabinets": 65000,
@@ -625,7 +625,7 @@ VIEWS.jobs = async r => {
   afterRender = () => { $("chips").onclick = e => { const c = e.target.closest(".chip"); if (c) { filter = c.dataset.c; draw(); } }; draw(); };
   const warn = (myFundi && myFundi.status === "pending") ? '<div class="safe-bar">Your profile is waiting for verification. You can already send quotes. Add photos of your past work in your <a href="#/profile">profile</a> to win more jobs.</div>' : "";
   return page(`<h2>${t("Job board")}</h2><p class="sub">Open jobs from clients. Send your best price.</p>${warn}
-    <div class="chips" id="chips">${["All", ...CATS].map(c => `<button class="chip" data-c="${c}">${c}</button>`).join("")}</div><div id="jobGrid"></div>`);
+    <div class="chips" id="chips">${["All", ...CATS, ...[...new Set(open.map(j => j.category).filter(c => c && !CATS.includes(c)))].sort()].map(c => `<button class="chip" data-c="${esc(c)}">${esc(c)}</button>`).join("")}</div><div id="jobGrid"></div>`);
 };
 
 /* ---------- my projects ---------- */
