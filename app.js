@@ -975,7 +975,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal Sandbox checks credentials only; it does not create or charge a payment. Live payments and custody remain disabled.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal Sandbox credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal sandbox notification URL after configuring its credentials.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal credentials are checked securely; this does not create or charge a payment. Live checkout remains locked until safeguarded-custody approval.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal Sandbox credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
 
   h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
@@ -1056,11 +1056,15 @@ const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
   async verifyPayPal() {
     if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
-    toast("Checking PayPal Sandbox credentials securely...");
-    const { data, error } = await sb.functions.invoke("paypal-verify", { body: {}, headers: { Authorization: "Bearer " + session.access_token } });
+    toast("Checking PayPal credentials securely...");
+    const { data, error } = await sb.functions.invoke("paypal-payments", {
+      body: { action: "verify-credentials" },
+      headers: { Authorization: "Bearer " + session.access_token }
+    });
     if (error) throw error;
-    if (!data || !data.ok) throw new Error((data && data.message) || (data && data.error) || "PayPal credential check failed.");
-    openModal(`<h3>PayPal Sandbox connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: Sandbox · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);
+    if (!data?.authenticated) throw new Error(data?.message || data?.error || "PayPal credential check failed.");
+    const envLabel = data.environment === "live" ? "Live production" : "Sandbox";
+    openModal(`<h3>PayPal credentials connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: ${envLabel} · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);
   },
   async registerPesapalIPN() {
     if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
@@ -1071,7 +1075,7 @@ const ACTS = {
     if (error) throw error;
     if (!data || !data.registered) throw new Error((data && data.error) || "Pesapal IPN registration failed.");
     toast("Pesapal notification URL registered successfully.");
-    openModal('<h3>Pesapal notification registered</h3><p class="note">The sandbox IPN has been saved securely in Kazi Safi. You can now test a checkout after the sandbox credentials are configured.</p><p class="meta">'+esc(data.url)+'</p><button class="btn btn-green" data-act="closeModal">Close</button>');
+    openModal('<h3>Pesapal notification registered</h3><p class="note">The Pesapal notification URL has been saved securely for the currently configured Pesapal environment.</p><p class="meta">'+esc(data.url)+'</p><button class="btn btn-green" data-act="closeModal">Close</button>');
   },
   async updateSafetyReport(el) {
     const note = prompt("Optional admin note (do not include ID numbers or passwords):") || "";
@@ -1198,14 +1202,36 @@ const ACTS = {
       return;
     }
     if (!session || !session.access_token) throw new Error("Please sign in again before paying.");
-    if (!confirm("Continue to Pesapal checkout for " + ksh(d.amt) + "? Do not proceed if the amount or project is incorrect.")) return;
+    openModal(`<h3>Choose payment method</h3>
+      <p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Choose the provider that suits your payment.</p>
+      <button class="btn btn-green" style="width:100%;margin:8px 0" data-act="payPesapal" data-ms="${d.ms}" data-amt="${d.amt}">Kenya · M-Pesa / cards (KES)</button>
+      <button class="btn btn-ghost" style="width:100%;margin:8px 0" data-act="payPayPal" data-ms="${d.ms}" data-amt="${d.amt}">International · PayPal / cards (USD)</button>
+      <p class="note">The final amount and currency are confirmed on the provider's secure checkout page.</p>`);
+  },
+  async payPesapal(el) {
+    closeModal();
+    if (!session?.access_token) throw new Error("Please sign in again before paying.");
+    if (!confirm("Continue to Pesapal checkout for " + ksh(el.dataset.amt) + "? Check the amount before approving payment.")) return;
     toast("Creating secure Pesapal checkout...");
     const { data, error } = await sb.functions.invoke("pesapal-payments", {
-      body: { action: "create-order", milestoneId: d.ms },
+      body: { action: "create-order", milestoneId: el.dataset.ms },
       headers: { Authorization: "Bearer " + session.access_token }
     });
     if (error) throw error;
-    if (!data || !data.redirectUrl) throw new Error((data && data.error) || "Pesapal checkout could not be created.");
+    if (!data?.redirectUrl) throw new Error(data?.error || "Pesapal checkout could not be created.");
+    location.href = data.redirectUrl;
+  },
+  async payPayPal(el) {
+    closeModal();
+    if (!session?.access_token) throw new Error("Please sign in again before paying.");
+    if (!confirm("Continue to PayPal checkout? The KSh milestone will be converted to USD using the displayed live exchange rate. Confirm the final USD amount on PayPal before paying.")) return;
+    toast("Creating secure PayPal checkout...");
+    const { data, error } = await sb.functions.invoke("paypal-payments", {
+      body: { action: "create-order", milestoneId: el.dataset.ms },
+      headers: { Authorization: "Bearer " + session.access_token }
+    });
+    if (error) throw error;
+    if (!data?.redirectUrl) throw new Error(data?.error || "PayPal checkout could not be created.");
     location.href = data.redirectUrl;
   },
   confirmPay(el) { return rpc("fn_demo_pay", { p_milestone: el.dataset.ms }).then(() => { closeModal(); toast("Test payment recorded. The fundi can start."); refresh(); }); },
@@ -1531,6 +1557,33 @@ async function init() {
         Promise.all([loadMe(), loadSettings()]),
         new Promise((_, reject) => setTimeout(() => reject(new Error("Account setup is taking too long. Public browsing is still available.")), 7000))
       ]);
+      const paypalParams = new URLSearchParams(window.location.search);
+      if (paypalParams.get("paypal_return") === "1") {
+        const orderId = paypalParams.get("token");
+        if (orderId && session?.access_token) {
+          toast("Verifying your PayPal payment securely...");
+          try {
+            const { data, error } = await sb.functions.invoke("paypal-payments", {
+              body: { action: "capture-order", orderId },
+              headers: { Authorization: "Bearer " + session.access_token }
+            });
+            if (error) throw error;
+            if (!data || data.status !== "completed") throw new Error(data?.error || "PayPal payment could not be verified.");
+            window.history.replaceState({}, document.title, window.location.pathname);
+            location.hash = "#/payment-result?status=completed&provider=paypal&custody=" + (data.custodyConfirmed ? "confirmed" : "not_confirmed");
+          } catch (e) {
+            console.error("PayPal return verification:", e);
+            toast(e?.message || "PayPal verification needs administrator attention. Do not pay again.");
+            window.history.replaceState({}, document.title, window.location.pathname);
+            location.hash = "#/payment-result?status=review&provider=paypal";
+          }
+        } else {
+          toast("Sign in with the account used for this order to verify the PayPal payment.");
+        }
+      } else if (paypalParams.get("paypal_cancel") === "1") {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        location.hash = "#/payment-result?status=cancelled&provider=paypal";
+      }
     } catch (e) { console.error("Kazi Safi startup:", e); }
   }
   render();
