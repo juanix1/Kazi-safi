@@ -901,12 +901,12 @@ VIEWS.profile = async r => {
       <label>About your work</label><textarea name="bio" form="profForm">${esc(myFundi.bio || "")}</textarea>
       <h3 style="margin:18px 0 8px">Photos of your past work</h3>
       <p class="note">Add clear pictures of furniture you have made or repaired. At least one work photo is required for verification.</p>
-      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Take or upload work photo</label><input type="file" id="pf" accept="image/*" capture="environment" hidden data-change="portfolioPhoto">
+      <label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Choose from gallery or take work photos</label><input type="file" id="pf" accept="image/*" multiple hidden data-change="portfolioPhoto">
       <div class="pgrid" style="margin-top:10px">${photos.map(p => `<div><img src="${esc(pubUrl(p.path))}" alt="Past work" loading="lazy"><button class="btn btn-red btn-sm" style="width:100%;margin-top:4px" data-act="delPhoto" data-id="${p.id}" data-path="${esc(p.path)}">Delete</button></div>`).join("")}</div>`;
   }
   const statusLine = me.role === "fundi" && myFundi ? (myFundi.status === "verified" ? '<div class="ver">&#10003; Verified fundi</div>' : myFundi.status === "rejected" ? '<div class="badge bad">Verification was not approved. Review the identity section and contact Kazi Safi.</div>' : '<div class="badge">Verification pending: complete identity verification, profile photo and work portfolio checks.</div>') : "";
   return page(`<h2>${t("Profile")}</h2><p class="meta">${esc(session.user.email)} &middot; ${esc(me.role)}</p>${statusLine}
-    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge ${me.avatar_path ? "ok" : "bad"}">${me.avatar_path ? "Photo saved" : "Required"}</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Take or upload photo</label><input id="avatarFile" type="file" accept="image/*" capture="user" hidden data-change="avatarPhoto"></div></div>
+    <div class="panel" style="margin-top:12px"><div class="row" style="align-items:center;margin-bottom:14px"><div class="av" style="width:88px;height:88px;overflow:hidden;flex:0 0 88px">${me.avatar_path ? `<img src="${esc(avatarUrl(me.avatar_path))}" alt="Your profile photo" style="width:100%;height:100%;object-fit:cover">` : "?"}</div><div><b>Profile photograph <span class="badge ${me.avatar_path ? "ok" : "bad"}">${me.avatar_path ? "Photo saved" : "Required"}</span></b><p class="note">Use a clear, recent photo of your face. Clients use this to recognise who they are meeting.</p><label class="btn btn-ghost btn-sm" for="avatarFile">Choose from gallery or take photo</label><input id="avatarFile" type="file" accept="image/*" hidden data-change="avatarPhoto"></div></div>
     <form id="profForm" data-form="profile">
       <label>${t("Full name")}</label><input name="full_name" required minlength="2" value="${esc(me.full_name)}">
       <div class="row"><div><label>${t("Your area")}</label><input name="area" list="areas" value="${esc(me.area || "")}"></div>
@@ -1506,15 +1506,22 @@ const CHANGES = {
     toast("Profile photograph saved."); refresh();
   },
   async portfolioPhoto(el) {
-    const file = el.files && el.files[0]; if (!file) return;
+    const files = Array.from(el.files || []).filter(file => file && file.size);
+    if (!files.length) return;
     if (me.role !== "fundi") throw new Error("Only fundis can upload portfolio photos.");
-    if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
-    toast("Uploading photo...");
-    const blob = await compress(file);
-    const path = me.id + "/" + Date.now() + ".jpg";
-    await upload("portfolio", path, blob);
-    await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
-    toast("Photo added."); refresh();
+    if (files.length > 10) throw new Error("Choose no more than 10 photos at a time.");
+    if (files.some(file => !file.type.startsWith("image/"))) throw new Error("Choose image files only.");
+    if (files.some(file => file.size > 12 * 1024 * 1024)) throw new Error("Each photo must be 12 MB or smaller.");
+    toast("Uploading " + files.length + " photo(s)...");
+    for (let i = 0; i < files.length; i++) {
+      const blob = await compress(files[i]);
+      const path = me.id + "/" + Date.now() + "-" + i + ".jpg";
+      await upload("portfolio", path, blob);
+      await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
+    }
+    toast(files.length + " photo(s) added to your portfolio.");
+    el.value = "";
+    refresh();
   }
 };
 
