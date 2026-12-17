@@ -301,7 +301,10 @@ VIEWS["payment-result"] = async r => {
   } else if (status === "completed") {
     heading = "Provider reports payment completed";
     message = "The payment provider reports this transaction as completed. Kazi Safi has not confirmed safeguarded custody, so this is not escrow and the fundi must not treat the milestone as secured. Contact Kazi Safi support before taking further payment-related action.";
-  } else if (status === "cancelled") {\n    heading = "Payment cancelled";\n    message = "You cancelled the provider checkout. No successful payment was confirmed.";\n  } else if (status === "failed" || status === "invalid" || status === "reversed") {
+  } else if (status === "cancelled") {
+    heading = "Payment cancelled";
+    message = "You cancelled the provider checkout. No successful payment was confirmed.";
+  } else if (status === "failed" || status === "invalid" || status === "reversed") {
     heading = "Payment was not completed";
     message = "The provider did not confirm a successful payment. Check your provider message or contact support before trying again.";
   }
