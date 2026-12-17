@@ -300,8 +300,8 @@ VIEWS["payment-result"] = async r => {
     message = "The payment provider confirmed the transaction and the approved custody arrangement is active for this payment.";
   } else if (status === "completed") {
     heading = "Provider reports payment completed";
-    message = "Pesapal reports this transaction as completed. Kazi Safi has not confirmed safeguarded custody, so this is not escrow and the fundi must not treat the milestone as secured. Contact Kazi Safi support before taking further payment-related action.";
-  } else if (status === "failed" || status === "invalid" || status === "reversed") {
+    message = "The payment provider reports this transaction as completed. Kazi Safi has not confirmed safeguarded custody, so this is not escrow and the fundi must not treat the milestone as secured. Contact Kazi Safi support before taking further payment-related action.";
+  } else if (status === "cancelled") {\n    heading = "Payment cancelled";\n    message = "You cancelled the provider checkout. No successful payment was confirmed.";\n  } else if (status === "failed" || status === "invalid" || status === "reversed") {
     heading = "Payment was not completed";
     message = "The provider did not confirm a successful payment. Check your provider message or contact support before trying again.";
   }
@@ -975,7 +975,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal credentials are checked securely; this does not create or charge a payment. Live checkout remains locked until safeguarded-custody approval.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal Sandbox credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal credentials are checked securely; this does not create or charge a payment. Live checkout remains locked until safeguarded-custody approval.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
 
   h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
