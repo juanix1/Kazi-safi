@@ -545,6 +545,10 @@ VIEWS.post = async r => {
         <option value="large">Large — custom construction stages and photo evidence</option>
       </select><p class="note">For large projects, your fundi will propose a step-by-step work plan for you to review before starting.</p>
       <label for="details">More details (wood type, size, finish)</label><textarea id="details" name="details" placeholder="e.g. Mahogany, dark finish, delivery to 3rd floor"></textarea>
+      <label for="projectPhotos">Photos of the job (optional)</label>
+      <input id="projectPhotos" name="project_photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+      <p class="note">Choose up to 6 photos from your gallery. JPG, PNG or WebP; maximum 12 MB each. Photos help fundis understand the work and prepare accurate quotes.</p>
+      <div id="projectPhotoPreview" class="pics" style="margin-top:8px"></div>
       <details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">Not sure of the budget? Cost estimator</summary>
         <div class="row" style="margin-top:8px"><div><label>Size</label><select id="eSize" data-change="est"><option value="0.8">Small</option><option value="1" selected>Standard</option><option value="1.35">Large</option></select></div>
         <div><label>Wood</label><select id="eWood" data-change="est"><option value="0.85">Pine</option><option value="1" selected>Cypress</option><option value="1.25">Mvule</option><option value="1.5">Mahogany</option></select></div></div>
@@ -571,6 +575,16 @@ VIEWS.jobs = async r => {
     db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("bids").select("*").eq("fundi_id", me.id))
   ]);
+  const jobIds = jobs.map(j => j.id);
+  const jobPhotos = jobIds.length ? await db(sb.from("project_photos").select("project_id,path").in("project_id", jobIds)) : [];
+  const photoPaths = jobPhotos.map(x => x.path);
+  const photoLinks = {};
+  if (photoPaths.length) {
+    const signed = await sb.storage.from("project-photos").createSignedUrls(photoPaths, 3600);
+    (signed.data || []).forEach(x => { if (x.signedUrl) photoLinks[x.path] = x.signedUrl; });
+  }
+  const photosByProject = {};
+  jobPhotos.forEach(x => { (photosByProject[x.project_id] ||= []).push(photoLinks[x.path]); });
   const open = jobs.filter(j => j.client_id !== me.id);
   let filter = "All";
   const draw = () => {
@@ -580,6 +594,7 @@ VIEWS.jobs = async r => {
       return `<div class="proj"><h3>${esc(j.title)}</h3>
         <div class="meta">${esc(j.category)} &middot; ${esc(j.area)} &middot; Budget ${ksh(j.budget)}${j.deadline ? " &middot; Needed by " + fmtD(j.deadline) : ""}</div>
         ${j.details ? `<p style="margin-top:6px;font-size:14px">${esc(j.details)}</p>` : ""}
+        ${(photosByProject[j.id] || []).filter(Boolean).length ? `<div class="pics" style="margin-top:8px">${photosByProject[j.id].filter(Boolean).map(url => `<img src="${esc(url)}" alt="Client project photo" data-act="bigpic" data-src="${esc(url)}" style="cursor:zoom-in">`).join("")}</div>` : ""}
         <div class="actions" style="margin-top:10px">
           ${b ? `<span class="badge ${b.status === "accepted" ? "ok" : ""}">Your quote: ${ksh(b.price)} (${esc(b.status)})</span>` : ""}
           <button class="btn btn-green btn-sm" data-act="quote" data-pid="${j.id}" data-budget="${j.budget}" data-title="${esc(j.title)}" data-price="${b ? b.price : ""}" data-msg="${b ? esc(b.message || "") : ""}">${b ? "Change quote" : t("Send quote")}</button>
@@ -1399,7 +1414,18 @@ const FORMS = {
       p_deadline: d.get("deadline") || null, p_details: String(d.get("details") || "").trim(), p_fundi_id: d.get("fundi") || null
     });
     await rpc("fn_set_project_tracking_level", { p_project: id, p_level: d.get("tracking_level") || "standard" });
-    toast("Job posted."); location.hash = "#/project/" + id;
+    const photos = Array.from(d.getAll("project_photos")).filter(file => file instanceof File && file.size);
+    if (photos.length > 6) throw new Error("Choose no more than 6 project photos.");
+    if (photos.some(file => !["image/jpeg","image/png","image/webp"].includes(file.type))) throw new Error("Project photos must be JPG, PNG or WebP.");
+    if (photos.some(file => file.size > 12 * 1024 * 1024)) throw new Error("Each project photo must be 12 MB or smaller.");
+    for (let i = 0; i < photos.length; i++) {
+      const blob = await compress(photos[i], 1400, 0.82);
+      const path = me.id + "/" + id + "/" + Date.now() + "-" + i + ".jpg";
+      await upload("project-photos", path, blob, "image/jpeg");
+      await db(sb.from("project_photos").insert({ project_id: id, uploaded_by: me.id, path }));
+    }
+    toast(photos.length ? "Job and project photos posted." : "Job posted.");
+    location.hash = "#/project/" + id;
   },
   async quote(f) {
     const d = new FormData(f);
