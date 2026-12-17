@@ -17,8 +17,28 @@ let toastT;
 function toast(m) { const t = $("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => t.style.display = "none", 3500); }
 
 const AREAS = ["Kikuyu", "Kahawa", "Githurai", "Kasarani", "Ruaka", "Ruiru", "Juja", "Thika Road", "Ngong Road", "Karen", "Langata", "Rongai", "Embakasi", "Kitengela", "Syokimau", "Westlands", "Kilimani", "Lavington", "Kileleshwa", "Eastlands", "Mombasa Road", "Limuru Road"];
-const CATS = ["Beds", "Wardrobes", "Kitchens", "Sofas", "Dining sets", "Office furniture", "Doors and windows"];
-const BASE = { "Beds": 25000, "Wardrobes": 35000, "Kitchens": 120000, "Sofas": 45000, "Dining sets": 55000, "Office furniture": 22000, "Doors and windows": 18000 };
+const CATS = [
+  "Beds", "Bedside tables", "Headboards", "Wardrobes", "Walk-in closets", "Chest of drawers",
+  "Sofas", "L-shaped sofas", " sofa repair and re-upholstery", "Dining tables", "Dining sets",
+  "Coffee tables", "Console tables", "Side tables", "TV stands and wall units", "Bookshelves",
+  "Study desks", "Office desks", "Office chairs", "Reception desks", "Cabinets and cupboards",
+  "Kitchen cabinets", "Kitchen islands", "Pantry shelves", "Shoe racks", "Display shelves",
+  "Outdoor and patio furniture", "Garden benches", "Doors", "Windows", "Wooden partitions",
+  "Wood carving and décor", "Furniture repairs", "Furniture polishing and refinishing",
+  "Custom furniture", "Other — describe your item"
+];
+const BASE = {
+  "Beds": 25000, "Bedside tables": 6500, "Headboards": 12000, "Wardrobes": 35000,
+  "Walk-in closets": 85000, "Chest of drawers": 18000, "Sofas": 45000, "L-shaped sofas": 65000,
+  " sofa repair and re-upholstery": 18000, "Dining tables": 22000, "Dining sets": 55000,
+  "Coffee tables": 12000, "Console tables": 14000, "Side tables": 7000, "TV stands and wall units": 24000,
+  "Bookshelves": 18000, "Study desks": 16000, "Office desks": 22000, "Office chairs": 9000,
+  "Reception desks": 35000, "Cabinets and cupboards": 25000, "Kitchen cabinets": 65000,
+  "Kitchen islands": 45000, "Pantry shelves": 14000, "Shoe racks": 9000, "Display shelves": 12000,
+  "Outdoor and patio furniture": 25000, "Garden benches": 12000, "Doors": 18000, "Windows": 18000,
+  "Wooden partitions": 30000, "Wood carving and décor": 12000, "Furniture repairs": 8000,
+  "Furniture polishing and refinishing": 10000, "Custom furniture": 25000
+};
 const MS_LABEL = { unpaid: "Awaiting payment", secured: "Funds secured", working: "Work in progress", delivered: "Delivered, waiting for client", disputed: "Dispute open", released: "Released", refunded: "Refunded" };
 
 /* ================= language and theme ================= */
@@ -533,7 +553,7 @@ VIEWS.post = async r => {
     ${!me.avatar_path ? '<div class="warnbox">Before posting your first project, add a clear profile photograph so fundis can recognise the client they are working with. <a href="#/profile">Upload your photo in My Profile</a>.</div>' : ""}
     <div class="panel"><form data-form="post">
       <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
-      <div class="row"><div><label for="cat">Type of work</label><select id="cat" name="category">${CATS.map(c => `<option ${pf && pf.specialities[0] === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+      <div class="row"><div><label for="cat">Type of work or item</label><input id="cat" name="category" list="jobCategories" required maxlength="80" value="${esc(pf && pf.specialities[0] ? pf.specialities[0] : "")}" placeholder="Choose a suggestion or type your own (e.g. dining table)"><datalist id="jobCategories">${CATS.map(c => `<option value="${esc(c)}">`).join("")}</datalist><p class="note">You can select a suggestion or type any item you need. Your own category is welcome.</p></div>
       <div><label for="fsel">Who should build it?</label><select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>${fundis.map(f => `<option value="${f.id}" ${f.id === pre ? "selected" : ""}>${esc(f.name)} (${esc(f.area)})</option>`).join("")}</select></div></div>
       <div class="row"><div><label for="area">${t("Your area")}</label><input id="area" name="area" list="areas" required value="${esc(me.area || "")}"></div>
       <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
@@ -560,7 +580,7 @@ VIEWS.post = async r => {
 };
 function estimate() {
   const cat = $("cat"), out = $("eOut"); if (!cat || !out) return null;
-  const b = BASE[cat.value] * parseFloat($("eSize").value) * parseFloat($("eWood").value) * parseFloat($("eFin").value);
+  const b = (BASE[cat.value] || 25000) * parseFloat($("eSize").value) * parseFloat($("eWood").value) * parseFloat($("eFin").value);
   const lo = Math.round(b * 0.85 / 500) * 500, hi = Math.round(b * 1.15 / 500) * 500;
   out.textContent = ksh(lo) + " to " + ksh(hi);
   return Math.round(b / 500) * 500;
