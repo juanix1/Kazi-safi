@@ -944,7 +944,7 @@ VIEWS.admin = async () => {
 
   const [fieldAgents, allProfiles, largeProjects, fieldAssignments, pendingInspections] = await Promise.all([
     db(sb.from("field_agents").select("*").order("created_at", { ascending: false })),
-    db(sb.from("profiles").select("id,full_name,role,area").order("full_name")),
+    db(sb.from("profiles").select("id,full_name,role,area,created_at").order("created_at", { ascending: false })),
     db(sb.from("projects").select("id,title,budget,area,status").eq("status","hired").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("field_agent_assignments").select("*").order("created_at", { ascending: false }).limit(150)),
     db(sb.from("field_inspections").select("*").eq("status","submitted").order("submitted_at", { ascending: false }).limit(100))
@@ -980,6 +980,18 @@ VIEWS.admin = async () => {
 
   h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal credentials are checked securely; this does not create or charge a payment. Live checkout remains locked until safeguarded-custody approval.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
 
+  const fundiById = Object.fromEntries(fundis.map(f => [f.id, f]));
+  const pendingFundiCount = allProfiles.filter(p => p.role === "fundi" && (!fundiById[p.id] || fundiById[p.id].status !== "verified")).length;
+  const clientCount = allProfiles.filter(p => p.role === "client").length;
+  h += `<section id="admin-registrations" class="panel" style="margin-top:14px"><h3>Account registrations</h3>
+    <div class="stats"><div class="stat"><b>${allProfiles.length}</b><span>Total registered accounts</span></div><div class="stat"><b>${pendingFundiCount}</b><span>Fundis awaiting review</span></div><div class="stat"><b>${clientCount}</b><span>Client accounts</span></div></div>
+    <p class="note">Every account is listed here, including clients. Fundis remain unavailable to clients until identity and work checks are completed and an administrator verifies them.</p>
+    ${allProfiles.length ? allProfiles.map(p => {
+      const f = fundiById[p.id];
+      const status = p.role === "fundi" ? (f ? f.status : "profile incomplete") : "registered";
+      return `<div class="proj"><div class="top"><div><b>${esc(p.full_name || "Unnamed user")}</b> <span class="badge">${esc(p.role)}</span> <span class="badge ${status === "verified" ? "ok" : status === "rejected" ? "bad" : ""}">${esc(status)}</span><div class="meta">${esc(p.area || "Area not provided")} · Registered ${fmtT(p.created_at)}</div></div></div></div>`;
+    }).join("") : '<p class="empty">No registered accounts found.</p>'}
+  </section>`;
   h += `<section id="admin-safety-reports"><h3 style="margin:16px 0 8px">Safety reports needing attention (${safetyReports.length})</h3>`;
   if (!safetyReports.length) h += '<p class="empty">No open safety reports.</p>';
   for (const report of safetyReports) {
