@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import User from "../models/User.js";
 
 export async function requireAuth(req, res, next) {
@@ -9,6 +10,12 @@ export async function requireAuth(req, res, next) {
     const payload = jwt.verify(token, process.env.JWT_SECRET, { issuer: "kazi-safi-api", audience: "kazi-safi-web" });
     const user = await User.findById(payload.sub);
     if (!user || user.status !== "active") return res.status(401).json({ success: false, message: "This account is unavailable." });
+    if (req.cookies?.kazi_session && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
+      const cookieToken = String(req.cookies.kazi_csrf || "");
+      const headerToken = String(req.headers["x-csrf-token"] || "");
+      const same = cookieToken.length === headerToken.length && cookieToken.length >= 32 && crypto.timingSafeEqual(Buffer.from(cookieToken), Buffer.from(headerToken));
+      if (!same) return res.status(403).json({ success: false, message: "CSRF token missing or invalid. Refresh the page and try again." });
+    }
     req.user = user;
     next();
   } catch (error) {
