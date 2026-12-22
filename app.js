@@ -1074,10 +1074,22 @@ VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
-    const result = await window.KS_API.get("/admin/identity-documents");
-    const docs = result.documents || [];
-    return page('<h2>Admin dashboard</h2><p class="sub">Review private fundi identity submissions. Approval here confirms identity documents only; fundi marketplace verification remains a separate review.</p>' +
-      (docs.length ? docs.map(d => '<div class="proj"><h3>' + esc(d.fundiName) + '</h3><div class="meta">' + esc(d.fundiEmail) + ' · Legal name: ' + esc(d.legalName) + ' · Submitted ' + fmtT(d.submittedAt) + '</div><div class="pics"><img src="' + esc(fileUrl(d.frontKey)) + '" alt="Front of ID"><img src="' + esc(fileUrl(d.backKey)) + '" alt="Back of ID"></div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="approved">Approve ID</button><button class="btn btn-red btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="rejected">Reject ID</button></div></div>').join("") : '<p class="empty">No pending identity documents.</p>'));
+    const [identityResult, fundiResult, overviewResult, userResult] = await Promise.all([
+      window.KS_API.get("/admin/identity-documents"), window.KS_API.get("/admin/fundis"),
+      window.KS_API.get("/admin/overview"), window.KS_API.get("/admin/users?limit=30")
+    ]);
+    const docs = identityResult.documents || [], fundis = fundiResult.fundis || [];
+    const overview = overviewResult.overview || {}, users = userResult.users || [];
+    return page('<h2>Admin dashboard</h2><div class="stats">' +
+      [['Users', overview.users], ['Clients', overview.clients], ['Fundis', overview.fundis], ['Projects', overview.projects], ['Open jobs', overview.openProjects]].map(x => '<div class="stat"><b>' + Number(x[1] || 0) + '</b><span>' + x[0] + '</span></div>').join("") + '</div>' +
+      '<h3 style="margin:18px 0 8px">Identity documents awaiting review</h3><p class="sub">Private ID files are visible only to administrators. Approving identity does not itself verify a fundi.</p>' +
+      (docs.length ? docs.map(d => '<div class="proj"><h3>' + esc(d.fundiName) + '</h3><div class="meta">' + esc(d.fundiEmail) + ' · Legal name: ' + esc(d.legalName) + ' · Submitted ' + fmtT(d.submittedAt) + '</div><div class="pics"><img src="' + esc(fileUrl(d.frontKey)) + '" alt="Front of ID"><img src="' + esc(fileUrl(d.backKey)) + '" alt="Back of ID"></div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="approved">Approve ID</button><button class="btn btn-red btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="rejected">Reject ID</button></div></div>').join("") : '<p class="empty">No pending identity documents.</p>') +
+      '<h3 style="margin:18px 0 8px">Fundi verification</h3>' +
+      (fundis.length ? fundis.map(f => '<div class="proj"><h3>' + esc(f.fullName) + ' <span class="badge">' + esc(f.verificationStatus) + '</span></h3><div class="meta">' + esc(f.email) + ' · ID: ' + esc(f.identityStatus) + ' · Portfolio photos: ' + f.portfolioCount + ' · Account: ' + esc(f.accountStatus) + '</div><div class="actions">' +
+        (f.verificationStatus !== "verified" ? '<button class="btn btn-green btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="verified">Verify fundi</button>' : '<span class="badge ok">Verified</span>') +
+        (f.verificationStatus !== "rejected" ? '<button class="btn btn-red btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="rejected">Reject</button>' : '') + '</div></div>').join("") : '<p class="empty">No fundi profiles yet.</p>') +
+      '<h3 style="margin:18px 0 8px">Recent accounts</h3>' + users.map(u => '<div class="thread"><div><b>' + esc(u.fullName) + '</b><div class="meta">' + esc(u.email) + ' · ' + esc(u.role) + ' · ' + esc(u.status) + '</div></div></div>').join(""));
+
   }
   const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
     loadFundis(true),
@@ -1314,6 +1326,11 @@ const ACTS = {
       '<label>Reason</label><select name="category" required><option value="identity_concern">Identity or impersonation concern</option><option value="unsafe_behaviour">Unsafe behaviour</option><option value="harassment">Harassment or threats</option><option value="fraud_or_payment">Suspected fraud or off-platform payment</option><option value="work_quality">Serious work-quality concern</option><option value="other">Other</option></select>' +
       '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
       '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
+  },
+  async mongoFundiVerification(el) {
+    if (!confirm((el.dataset.status === "verified" ? "Verify" : "Reject") + " this fundi? Verification requires approved ID, profile photo and at least one portfolio image.")) return;
+    await window.KS_API.patch("/admin/fundis/" + el.dataset.id + "/verification", { verificationStatus: el.dataset.status });
+    toast("Fundi verification updated."); refresh();
   },
   async reviewMongoIdentity(el) {
     const reviewNote = el.dataset.status === "rejected" ? window.prompt("Explain what the fundi must correct:") : "";
