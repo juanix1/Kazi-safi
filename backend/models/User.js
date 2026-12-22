@@ -11,6 +11,8 @@ const userSchema = new mongoose.Schema({
   role: { type: String, enum: ["client", "fundi", "field_agent", "admin"], default: "client", index: true },
   status: { type: String, enum: ["active", "suspended", "pending"], default: "active", index: true },
   avatarUrl: { type: String, trim: true },
+  passwordResetTokenHash: { type: String, select: false },
+  passwordResetExpiresAt: { type: Date, select: false },
   emailVerifiedAt: { type: Date, default: null },
   lastLoginAt: { type: Date, default: null }
 }, { timestamps: true, versionKey: false });
