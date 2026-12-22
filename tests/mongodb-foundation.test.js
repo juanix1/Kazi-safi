@@ -12,6 +12,7 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/models/Marketplace.js",
     "../backend/middleware/auth.js",
     "../backend/routes/auth.js",
+    "../backend/routes/projects.js",
     "../backend/routes/health.js",
     "../backend/.env.example"
   ]) await assert.doesNotReject(read(path), `Missing ${path}`);
@@ -25,6 +26,7 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/models/Marketplace.js",
     "backend/middleware/auth.js",
     "backend/routes/auth.js",
+    "backend/routes/projects.js",
     "backend/routes/health.js"
   ];
   for (const path of paths) {
