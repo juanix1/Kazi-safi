@@ -761,14 +761,15 @@ VIEWS.project = async r => {
   if (!me) return noProfile();
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
     if (!/^[a-f0-9]{24}$/i.test(r.id)) return VIEWS.notfound();
-    const [result, stageResult, disputeResult, activityResult] = await Promise.all([
+    const [result, stageResult, disputeResult, activityResult, visitResult] = await Promise.all([
       window.KS_API.get("/projects/" + r.id),
       window.KS_API.get("/projects/" + r.id + "/stages"),
       window.KS_API.get("/projects/" + r.id + "/disputes"),
-      window.KS_API.get("/projects/" + r.id + "/activity")
+      window.KS_API.get("/projects/" + r.id + "/activity"),
+      window.KS_API.get("/projects/" + r.id + "/visit-passes")
     ]);
     const p = result.project, quotes = result.quotes || [], milestones = result.milestones || [];
-    const stages = stageResult.stages || [], disputes = disputeResult.disputes || [], activity = activityResult.activity || [];
+    const stages = stageResult.stages || [], disputes = disputeResult.disputes || [], activity = activityResult.activity || [], visitPasses = visitResult.visitPasses || [];
     if (!p) return page('<p class="empty">Project not found.</p>');
     const isClient = p.client && p.client.id === me.id;
     const isFundi = p.fundi && p.fundi.id === me.id;
@@ -785,6 +786,7 @@ VIEWS.project = async r => {
       '</div><div class="pics">' + (st.photos || []).map(photo => '<img src="' + esc(pubUrl(photo.key)) + '" alt="Stage progress photo">').join("") + '</div>' +
       (isFundi && st.status === "in_progress" ? '<label class="btn btn-ghost btn-sm" for="stage-photo-' + st._id + '">Add progress photo</label><input type="file" id="stage-photo-' + st._id + '" accept="image/*" hidden data-change="stagePhoto" data-pid="' + p.id + '" data-stage="' + st._id + '">' : '') +
       '</div>').join("");
+    const visitPanel = p.fundi ? '<section class="panel" style="margin-top:14px"><h3>Site visit access</h3>' + (isClient ? '<button class="btn btn-ghost btn-sm" data-act="issueMongoVisitPass" data-pid="' + p.id + '">Issue one-time visit pass</button><p class="note">Share the code and PIN with your assigned fundi through the project chat. The pass expires after 24 hours.</p>' : '') + (isFundi && visitPasses.some(v => v.status === "issued") ? '<form data-form="visitPin" data-pid="' + p.id + '" style="margin-top:10px"><label>Visit pass code</label><input name="token" required minlength="24"><label>Six-digit PIN</label><input name="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button class="btn btn-green btn-sm" type="submit">Verify visit pass</button></form>' : '') + (visitPasses.length ? '<div class="meta" style="margin-top:8px">' + visitPasses.map(v => '<span class="badge">' + esc(v.status) + '</span> · expires ' + fmtT(v.expiresAt)).join('<br>') + '</div>' : '<p class="meta">No visit passes issued yet.</p>') + '</section>' : '';
     const disputeCards = disputes.map(d => '<div class="disp"><b>Project dispute</b> <span class="badge">' + esc(d.status) + '</span><p>' + esc(d.reason) + '</p></div>').join("");
     const timeline = activity.map(a => '<div class="mrow"><b>' + esc(a.action.replace(/_/g, " ")) + '</b><div class="meta">' + esc(a.actor?.fullName || "System") + ' · ' + fmtT(a.createdAt) + '</div></div>').join("");
     const chat = p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a><button class="btn btn-ghost btn-sm" type="button" data-act="openSafetyReport" data-project="' + p.id + '">Report safety concern</button></div>' : "";
@@ -799,7 +801,7 @@ VIEWS.project = async r => {
       (quoteCards ? '<h3 style="margin:18px 0 8px">Quotes</h3>' + quoteCards : '') +
       (msCards ? '<h3 style="margin:18px 0 8px">Milestones</h3>' + msCards : '<p class="note">Milestones appear after a quote is accepted. Payments are not enabled yet.</p>') +
       (stages.length ? '<h3 style="margin:18px 0 8px">Work stages</h3>' + stageCards : '') + propose +
-      (disputeCards ? '<h3 style="margin:18px 0 8px">Disputes</h3>' + disputeCards : '') + disputeForm + reviewForm + chat +
+      visitPanel + (disputeCards ? '<h3 style="margin:18px 0 8px">Disputes</h3>' + disputeCards : '') + disputeForm + reviewForm + chat +
       '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3>' + (timeline || '<p class="meta">No activity recorded yet.</p>') + '</section>');
   }
   if (!UUID.test(r.id)) return VIEWS.notfound();
@@ -1419,6 +1421,13 @@ const ACTS = {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
   },
+  async issueMongoVisitPass(el) {
+    if (!confirm("Issue a one-time visit pass that expires after 24 hours?")) return;
+    const result = await window.KS_API.post("/projects/" + el.dataset.pid + "/visit-passes", {});
+    const pass = result.visitPass;
+    openModal('<h3>One-time site visit pass</h3><p>Share both details with your assigned fundi in the project chat. This pass expires ' + esc(fmtT(pass.expiresAt)) + '.</p><label>Visit pass code</label><textarea readonly rows="3">' + esc(pass.token) + '</textarea><label>Six-digit PIN</label><input readonly value="' + esc(pass.pin) + '"><p class="note">The code and PIN are shown only once. Do not share them publicly.</p>');
+    refresh();
+  },
   async cancelMongoProject(el) {
     if (!confirm("Cancel this open project? It cannot be cancelled here after a quote has been accepted.")) return;
     await window.KS_API.patch("/projects/" + el.dataset.id + "/cancel", {});
@@ -1821,6 +1830,10 @@ const FORMS = {
   },
   async visitPin(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/visit-passes/check-in", { token: String(d.get("token") || "").trim(), pin: String(d.get("pin") || "").trim() });
+      toast("Visit pass verified and check-in recorded."); refresh(); return;
+    }
     const result = await rpc("fn_confirm_visit_pin", { p_project: f.dataset.pid, p_pin: String(d.get("pin") || "").trim() });
     if (!result.ok) { toast(result.message || "Visit PIN could not be verified."); return; }
     closeModal(); toast("Visit verified and recorded. You can now start the secured work."); refresh();
