@@ -18,6 +18,7 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/routes/fundis.js",
     "../backend/routes/messages.js",
     "../backend/routes/admin.js",
+    "../backend/routes/workflows.js",
     "../backend/scripts/bootstrap-admin.js",
     "../backend/.env.example"
   ]) await assert.doesNotReject(read(path), `Missing ${path}`);
@@ -37,6 +38,7 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/routes/fundis.js",
     "backend/routes/messages.js",
     "backend/routes/admin.js",
+    "backend/routes/workflows.js",
     "backend/scripts/bootstrap-admin.js"
   ];
   for (const path of paths) {
@@ -116,4 +118,17 @@ test("MongoDB data model covers legacy marketplace, safety and field operations"
   assert.match(models, /"unpaid", "secured", "working", "delivered", "disputed", "released", "refunded"/);
   const projects = await read("../backend/routes/projects.js");
   assert.match(projects, /status: "unpaid"/);
+});
+
+
+test("project workflow APIs enforce participant and role boundaries", async () => {
+  const workflows = await read("../backend/routes/workflows.js");
+  const server = await read("../server.js");
+  assert.ok(server.includes('app.use("/api", workflowRoutes)'));
+  assert.match(workflows, /requireRole\("fundi"\)/);
+  assert.match(workflows, /requireRole\("client"\)/);
+  assert.match(workflows, /requireRole\("admin"\)/);
+  assert.match(workflows, /participantProject/);
+  assert.match(workflows, /moneyMoved: false/);
+  assert.match(workflows, /status: "completed"/);
 });
