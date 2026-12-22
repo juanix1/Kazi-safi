@@ -202,3 +202,26 @@ test("MongoDB frontend uses project dashboards and project-scoped messaging", as
   assert.match(messages, /router\.get\("\/inbox"/);
   assert.match(messages, /accessibleProject/);
 });
+
+
+test("MongoDB GridFS storage protects private identity files and verifies ownership", async () => {
+  const files = await read("../backend/routes/files.js");
+  const server = await read("../server.js");
+  assert.ok(server.includes('app.use("/api/files", fileRoutes)'));
+  assert.match(files, /GridFSBucket/);
+  assert.match(files, /PRIVATE_BUCKETS/);
+  assert.match(files, /metadata\.ownerId/);
+  assert.match(files, /requireAuth/);
+  assert.match(files, /12 \* 1024 \* 1024/);
+});
+
+test("MongoDB profile and portfolio image operations use the authenticated file store", async () => {
+  const profile = await read("../backend/routes/profile.js");
+  const fundis = await read("../backend/routes/fundis.js");
+  const app = await read("../app.js");
+  assert.match(profile, /router\.patch\("\/avatar"/);
+  assert.match(fundis, /router\.post\("\/me\/portfolio"/);
+  assert.match(fundis, /router\.delete\("\/me\/portfolio"/);
+  assert.match(app, /window\.KS_API\.patch\("\/profile\/avatar"/);
+  assert.match(app, /window\.KS_API\.post\("\/fundis\/me\/portfolio"/);
+});
