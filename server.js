@@ -8,6 +8,7 @@ import cookieParser from "cookie-parser";
 import { connectDB } from "./backend/config/db.js";
 import authRoutes from "./backend/routes/auth.js";
 import healthRoutes from "./backend/routes/health.js";
+import projectRoutes from "./backend/routes/projects.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
@@ -48,6 +49,7 @@ app.use("/api", rateLimit({
 
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/projects", projectRoutes);
 
 app.use((req, res) => res.status(404).json({
   success: false,
