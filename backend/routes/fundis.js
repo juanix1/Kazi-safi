@@ -32,6 +32,40 @@ router.get("/me", requireAuth, requireRole("fundi"), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.post("/me/portfolio", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    const key = String(req.body.key || "");
+    const file = await (await import("mongoose")).default.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "portfolio"
+    });
+    if (!file) return res.status(400).json({ success: false, message: "Upload a valid portfolio image first." });
+    const profile = await FundiProfile.findOneAndUpdate(
+      { user: req.user._id, "portfolio.url": { $ne: key } },
+      { $push: { portfolio: { url: key, caption: "" } } },
+      { new: true, upsert: true, runValidators: true }
+    );
+    if (profile.portfolio.length > 20) {
+      profile.portfolio = profile.portfolio.slice(-20);
+      await profile.save();
+    }
+    res.status(201).json({ success: true, portfolio: profile.portfolio });
+  } catch (error) { next(error); }
+});
+
+router.delete("/me/portfolio", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    const key = String(req.query.key || "");
+    const profile = await FundiProfile.findOneAndUpdate(
+      { user: req.user._id }, { $pull: { portfolio: { url: key } } }, { new: true }
+    );
+    const file = await (await import("mongoose")).default.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "portfolio"
+    });
+    if (file) await new (await import("mongoose")).default.mongo.GridFSBucket((await import("mongoose")).default.connection.db, { bucketName: "fs" }).delete(file._id);
+    res.json({ success: true, portfolio: profile?.portfolio || [] });
+  } catch (error) { next(error); }
+});
+
 router.put("/me", requireAuth, requireRole("fundi"), async (req, res, next) => {
   try {
     const bio = String(req.body.bio || "").trim();
