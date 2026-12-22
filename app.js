@@ -771,7 +771,9 @@ VIEWS.project = async r => {
       (isClient && st.status === "proposed" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="approve">Approve stage</button><button class="btn btn-red btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="reject">Request changes</button>' : '') +
       (isFundi && st.status === "approved" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="start">Start stage</button>' : '') +
       (isFundi && st.status === "in_progress" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="complete">Mark complete</button>' : '') +
-      '</div></div>').join("");
+      '</div><div class="pics">' + (st.photos || []).map(photo => '<img src="' + esc(pubUrl(photo.key)) + '" alt="Stage progress photo">').join("") + '</div>' +
+      (isFundi && st.status === "in_progress" ? '<label class="btn btn-ghost btn-sm" for="stage-photo-' + st._id + '">Add progress photo</label><input type="file" id="stage-photo-' + st._id + '" accept="image/*" hidden data-change="stagePhoto" data-pid="' + p.id + '" data-stage="' + st._id + '">' : '') +
+      '</div>').join("");
     const disputeCards = disputes.map(d => '<div class="disp"><b>Project dispute</b> <span class="badge">' + esc(d.status) + '</span><p>' + esc(d.reason) + '</p></div>').join("");
     const timeline = activity.map(a => '<div class="mrow"><b>' + esc(a.action.replace(/_/g, " ")) + '</b><div class="meta">' + esc(a.actor?.fullName || "System") + ' · ' + fmtT(a.createdAt) + '</div></div>').join("");
     const chat = p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a></div>' : "";
@@ -1806,6 +1808,10 @@ const CHANGES = {
     const blob = await compress(file);
     const path = el.dataset.pid + "/stages/" + el.dataset.stage + "-" + Date.now() + ".jpg";
     await upload("progress", path, blob);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + el.dataset.pid + "/stages/" + el.dataset.stage + "/photos", { key: path, caption: "" });
+      toast("Stage progress photo added."); refresh(); return;
+    }
     await db(sb.from("stage_photos").insert({ project_id: el.dataset.pid, stage_id: el.dataset.stage, path, uploaded_by: me.id }));
     toast("Stage photo added."); refresh();
   },
