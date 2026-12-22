@@ -254,3 +254,27 @@ test("MongoDB admin UI can review identity submissions without exposing ID numbe
   assert.match(admin, /select\("\+frontObjectKey \+backObjectKey"\)/);
   assert.match(admin, /reviewNote/);
 });
+
+
+test("MongoDB project workflows and notifications are connected to the browser UI", async () => {
+  const app = await read("../app.js");
+  const workflows = await read("../backend/routes/workflows.js");
+  assert.match(app, /\/projects\/" \+ r\.id \+ "\/stages/);
+  assert.match(app, /mongoStageAction/);
+  assert.match(app, /\/projects\/" \+ f\.dataset\.pid \+ "\/disputes/);
+  assert.match(app, /\/projects\/" \+ f\.dataset\.pid \+ "\/reviews/);
+  assert.match(app, /\/notifications/);
+  assert.match(workflows, /router\.post\("\/projects\/:projectId\/stages"/);
+  assert.match(workflows, /router\.post\("\/projects\/:projectId\/disputes"/);
+  assert.match(workflows, /moneyMoved: false/);
+});
+
+test("Admin fundi verification requires identity approval and profile evidence", async () => {
+  const admin = await read("../backend/routes/admin.js");
+  const app = await read("../app.js");
+  assert.match(admin, /identity\.status === "approved"/);
+  assert.match(admin, /currentProfile\.portfolio\.length < 1/);
+  assert.match(admin, /user\.avatarUrl/);
+  assert.match(app, /mongoFundiVerification/);
+  assert.match(app, /\/admin\/fundis/);
+});
