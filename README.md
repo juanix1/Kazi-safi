@@ -2,111 +2,72 @@
 
 **Kazi safi, pesa salama.**
 
-Kazi Safi is a digital marketplace connecting clients with skilled fundis in Kenya.
+Kazi Safi is a digital marketplace connecting clients with skilled fundis in Kenya. It supports project discovery, quotations, project tracking, safe communication and administrator oversight.
 
-Our goal is to make finding skilled service providers, requesting quotations, communicating and tracking work easier and more transparent.
+## Target architecture
 
-## Features
+The migration branch `migration/mongodb-atlas` is being prepared to replace Supabase with:
 
-### Clients
-- Account registration and login.
-- Discover skilled fundis.
-- Post projects and receive quotations.
-- Communicate with fundis.
-- Track project progress.
-- Review completed work.
+- **Frontend:** Vercel
+- **API:** Node.js + Express on Render
+- **Database:** MongoDB Atlas
+- **File storage:** MongoDB GridFS for the current migration build
+- **Email:** Resend for password recovery and field-agent invitations
+- **Payments:** Safaricom Daraja through the server-side API
 
-### Fundis
-- Create professional profiles.
-- Showcase previous work through photos.
-- Browse available projects.
-- Submit quotations.
-- Update project progress.
-- Communicate with clients.
+The live production website remains on Supabase. The migration branch is not yet approved for production cutover.
 
-### Administration
-- Verify fundi profiles.
-- Manage disputes.
-- Monitor project milestones.
-- Review platform activity.
+## Implemented in the migration branch
 
-### Other Features
-- English and Kiswahili.
-- Dark mode.
-- Photo uploads.
-- Client, fundi and administrator roles.
-- 30% / 40% / 30% milestone workflow.
+- Client and fundi authentication, role checks, secure sessions, CSRF protection and password recovery.
+- Fundi profiles, verified directory, portfolio photos and client reviews.
+- Project posting, quotations, quote acceptance, project dashboards and project messaging.
+- Milestones, work stages, progress evidence, activity history, disputes and notifications.
+- Private identity-document uploads with AES-256-GCM ID-number encryption and administrator review.
+- Admin tools for fundi verification, field-agent invitations/activation/assignments, safety reports and inspection reviews.
+- Daraja STK Push and callback/status reconciliation endpoints. Sandbox is disabled by default; live collections and payouts remain disabled until custody safeguards are approved.
 
-## Technology
+## Local development
 
-- HTML5
-- CSS3
-- JavaScript
-- Supabase Authentication
-- Supabase Database
-- Supabase Storage
-- Node.js and Express (backend scaffold)
-- MongoDB (backend scaffold)
+Install dependencies:
 
-## Installation
+```bash
+npm install
+```
 
-Kazi Safi is currently connected to an existing Supabase project. Its database schema, Row Level Security policies, Data API permissions, photo buckets and Realtime chat publication have been installed.
+Copy `backend/.env.example` to a private `.env` file, fill the development values, then run:
 
-1. Clone this repository:
+```bash
+npm run dev
+```
 
-   `git clone https://github.com/juanix1/Kazi-safi.git`
+Never commit secrets, database URIs, private keys or `.env` files.
 
-2. Open the project directory:
+## Deployment and migration status
 
-   `cd Kazi-safi`
+- GitHub branch: [`migration/mongodb-atlas`](https://github.com/juanix1/Kazi-safi/tree/migration/mongodb-atlas)
+- Vercel preview: [Open migration preview](https://kazi-safi-g5m74r9ea-njia1.vercel.app)
+- Render API: not yet created or deployed.
+- MongoDB Atlas connection from Render: not yet verified.
+- Supabase data export/import: not yet completed.
+- Production provider switch: not performed.
 
-3. The browser configuration is already in `config.js`. It contains only the Supabase Project URL and a public publishable key.
+See [backend/SETUP.md](backend/SETUP.md) and [MONGODB_MIGRATION_PLAN.md](MONGODB_MIGRATION_PLAN.md) for the setup runbook and cutover gates.
 
-4. Start a local server:
+## Important payment notice
 
-   `python -m http.server 8080`
+A Daraja payment receipt is not escrow. The API does not execute fundi payouts or refunds, and milestone acceptance does not release money. Keep real-money collections and payouts disabled until a compliant safeguarded-funds arrangement, payout/refund controls and Kenyan legal/security review are complete.
 
-5. Open `http://localhost:8080` in your browser.
+## Project structure
 
-See [backend/SETUP.md](backend/SETUP.md) for authentication and administrator setup. Do not rerun `backend/schema.sql` against the already configured live project.
-
-## Project Structure
-
-- `index.html` - Website interface.
-- `app.js` - Main application logic.
-- `config.js` - Supabase configuration.
-- `backend/schema.sql` - Database schema.
-- `backend/SETUP.md` - Setup instructions.
-- `server.js` - Express backend scaffold.
-
-## Payments · Direct M-Pesa checkout
-
-The checkout is being built around Safaricom Daraja STK Push. Customers enter their Safaricom number inside Kazi Safi, receive an M-Pesa prompt on their phone, approve with their PIN, and return to the project page. The app verifies the transaction against Safaricom before recording a successful payment.
-
-No external checkout redirect is part of the intended customer flow. M-Pesa is the initial payment method; card payments are not included in this release.
-
-**Live payments are disabled by default.** Before enabling production collections, the project must have:
-- A Safaricom Daraja app and approved production shortcode, consumer key, consumer secret and passkey.
-- The deployed `mpesa-payments` Supabase Edge Function and public callback URL.
-- The new M-Pesa database migration applied.
-- A legally and operationally approved arrangement for safeguarding customer funds, refunds and fundi payouts.
-- Successful sandbox and production verification, including callback reconciliation and duplicate-payment tests.
-
-Set Daraja credentials only as Supabase Edge Function secrets. Never place them in `config.js`, browser code, GitHub, or this dashboard. The function requires `MPESA_CUSTODY_APPROVED=true` and the database `payments_enabled=true` setting before live transactions can be accepted. Sandbox testing additionally requires `mpesa_sandbox_enabled=true`.
-
-See `supabase/functions/mpesa-payments/SETUP.md` for configuration steps.
-
-Never publish private credentials, database passwords, service-role keys or `.env` files.
-
-## Development Status
-
-Kazi Safi is an active development project. Further work includes deployment, testing, improved marketplace features and payment-provider integration.
-
-## Author
-
-**Julius Othiambo**
-
-GitHub: https://github.com/juanix1
+- `index.html` — frontend shell
+- `app.js` — frontend application
+- `api.js` — same-origin MongoDB API client
+- `config.js` — frontend configuration and provider feature flag
+- `server.js` — Express API entry point
+- `backend/` — models, routes, security, scripts and setup documentation
+- `render.yaml` — Render API blueprint
+- `MONGODB_MIGRATION_PLAN.md` — migration progress and production cutover requirements
 
 ---
 
