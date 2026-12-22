@@ -886,42 +886,51 @@ function bubbles(list) {
 VIEWS.messages = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  const msgs = await db(sb.from("messages").select("*").or(`sender_id.eq.${me.id},recipient_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(300));
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/messages/inbox");
+    const threads = result.threads || [];
+    return page('<h2>' + t("Messages") + '</h2><p class="sub">Your project conversations are saved inside Kazi Safi.</p>' +
+      (threads.length ? threads.map(x => '<a class="thread" href="#/chat/' + x.otherUserId + '?p=' + x.projectId + '"><div><b>' + esc(x.otherUserName) + ' · ' + esc(x.projectTitle) + '</b><div class="meta">' + esc(x.body.slice(0, 70)) + '</div></div><span class="meta">' + fmtT(x.createdAt) + '</span></a>').join("") : '<p class="empty">No project conversations yet. Open a project and contact its assigned fundi.</p>'));
+  }
+  const msgs = await db(sb.from("messages").select("*").or('sender_id.eq.' + me.id + ',recipient_id.eq.' + me.id).order("created_at", { ascending: false }).limit(300));
   const last = {};
   msgs.forEach(m => { const o = m.sender_id === me.id ? m.recipient_id : m.sender_id; if (!last[o]) last[o] = m; });
   const ids = Object.keys(last);
   const names = await namesFor(ids);
-  return page(`<h2>${t("Messages")}</h2><p class="sub">All your conversations are saved here, inside Kazi Safi.</p>` +
-    (ids.length ? ids.map(o => `<a class="thread" href="#/chat/${o}"><div><b>${esc(nm(names, o))}</b><div class="meta">${esc(last[o].body.slice(0, 70))}</div></div><span class="meta">${fmtT(last[o].created_at)}</span></a>`).join("")
-      : '<p class="empty">No chats yet. Open a fundi\'s profile or a project and tap Message.</p>'));
+  return page('<h2>' + t("Messages") + '</h2>' +
+    (ids.length ? ids.map(o => '<a class="thread" href="#/chat/' + o + '"><b>' + esc(nm(names, o)) + '</b><div class="meta">' + esc(last[o].body.slice(0, 70)) + '</div></a>').join("") : '<p class="empty">No chats yet.</p>'));
 };
 VIEWS.chat = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  if (!UUID.test(r.id) || r.id === me.id) return VIEWS.notfound();
-  const o = r.id, pid = UUID.test(r.query.get("p") || "") ? r.query.get("p") : "";
+  const o = r.id, pid = r.query.get("p") || "";
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    if (!/^[a-f0-9]{24}$/i.test(pid)) return page('<div class="warnbox">Open a conversation from an assigned project so messages remain linked to the correct job.</div><a href="#/projects">My projects</a>');
+    const load = async () => (await window.KS_API.get("/messages/" + pid)).messages || [];
+    const first = await load();
+    const redraw = async () => {
+      const log = $("chatLog"); if (!log) return;
+      const list = await load();
+      const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      log.innerHTML = list.map(m => '<div class="bubble ' + (m.sender?.id === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("");
+      if (near) log.scrollTop = log.scrollHeight;
+    };
+    afterRender = () => { const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight; window.__ksRedraw = redraw; pollTimer = setInterval(() => redraw().catch(() => {}), 7000); };
+    return page('<a class="meta" href="#/project/' + pid + '">&larr; Back to project</a><h2 style="margin-top:6px">Project chat</h2><div class="safe-bar">Keep project discussions here. Never share passwords or M-Pesa PINs.</div><div class="chatlog" id="chatLog">' +
+      first.map(m => '<div class="bubble ' + (m.sender?.id === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("") +
+      '</div><form class="chatform" data-form="chat" data-to="' + esc(o) + '" data-pid="' + pid + '"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="5000"><button class="btn btn-green btn-sm" type="submit">Send</button></form>');
+  }
+  if (!UUID.test(o) || o === me.id) return VIEWS.notfound();
+  const pidLegacy = UUID.test(pid) ? pid : "";
   const names = await namesFor([o]);
-  const load = () => db(sb.from("messages").select("*").or(`and(sender_id.eq.${me.id},recipient_id.eq.${o}),and(sender_id.eq.${o},recipient_id.eq.${me.id})`).order("created_at").limit(500));
+  const load = () => db(sb.from("messages").select("*").or('and(sender_id.eq.' + me.id + ',recipient_id.eq.' + o + '),and(sender_id.eq.' + o + ',recipient_id.eq.' + me.id + ')').order("created_at").limit(500));
   const first = await load();
-  const redraw = async () => {
-    const log = $("chatLog"); if (!log) return;
-    const list = await load();
-    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    log.innerHTML = bubbles(list);
-    if (near) log.scrollTop = log.scrollHeight;
-  };
-  afterRender = () => {
-    const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight;
-    window.__ksRedraw = redraw;
-    pollTimer = setInterval(() => redraw().catch(() => {}), 6000);
-    try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {}
-  };
-  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${personChip(names, o, "")}</h2>
-    <div class="safe-bar">Chats stay in Kazi Safi and are used if there is a dispute. Phone numbers are hidden. Please do not pay outside the app.</div>
-    <div class="chatlog" id="chatLog">${bubbles(first)}</div>
-    <form class="chatform" data-form="chat" data-to="${o}" data-pid="${pid}"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">${t("Send")}</button></form>`);
+  const redraw = async () => { const log = $("chatLog"); if (!log) return; const list = await load(); log.innerHTML = bubbles(list); };
+  afterRender = () => { const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight; window.__ksRedraw = redraw; pollTimer = setInterval(() => redraw().catch(() => {}), 6000); try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {} };
+  return page('<a class="meta" href="' + (pidLegacy ? "#/project/" + pidLegacy : "#/messages") + '">&larr; Back</a><h2 style="margin-top:6px">' + personChip(names, o, "") + '</h2><div class="chatlog" id="chatLog">' + bubbles(first) + '</div><form class="chatform" data-form="chat" data-to="' + o + '" data-pid="' + pidLegacy + '"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">Send</button></form>');
 };
 
+/* ---------- profile ---------- */
 /* ---------- profile ---------- */
 VIEWS.profile = async r => {
   if (!session) return loginPrompt();
@@ -1517,14 +1526,18 @@ const FORMS = {
   async chat(f) {
     const d = new FormData(f), body = String(d.get("body")).trim();
     if (!body) return;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/messages/" + f.dataset.pid, { body });
+      if (/(\\+?254\\d{9})|(\\b0[17]\\d{8}\\b)|\\bcash\\b|outside the app|whatsapp/i.test(body)) toast("Reminder: money paid outside Kazi Safi is not protected.");
+      f.reset(); if (window.__ksRedraw) await window.__ksRedraw(); return;
+    }
     const row = { sender_id: me.id, recipient_id: f.dataset.to, body };
     if (UUID.test(f.dataset.pid || "")) row.project_id = f.dataset.pid;
     await db(sb.from("messages").insert(row));
-    if (/(\+?254\d{9})|(\b0[17]\d{8}\b)|\bcash\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
-    f.reset();
-    if (window.__ksRedraw) await window.__ksRedraw();
+    if (/(\\+?254\\d{9})|(\\b0[17]\\d{8}\\b)|\\bcash\\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
+    f.reset(); if (window.__ksRedraw) await window.__ksRedraw();
   },
-  async profile(f) {
+  async profile(f) {  async profile(f) {
     const d = new FormData(f);
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
