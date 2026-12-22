@@ -85,6 +85,7 @@ app.use((err, req, res, next) => {
 async function startServer() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required. Configure MongoDB Atlas before starting the API.");
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET is required and must contain at least 32 characters.");
+  if (process.env.NODE_ENV === "production" && !/^[a-f0-9]{64}$/i.test(process.env.PII_ENCRYPTION_KEY || "")) throw new Error("PII_ENCRYPTION_KEY must be configured as a 64-character hexadecimal key in production.");
   await connectDB(process.env.MONGODB_URI, process.env.MONGODB_DB_NAME);
   app.listen(PORT, "0.0.0.0", () => console.log(`Kazi Safi API running on port ${PORT}`));
 }
