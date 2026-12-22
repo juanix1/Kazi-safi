@@ -150,7 +150,7 @@ router.post("/field-agents", async (req, res, next) => {
     const phone = String(req.body.phone || "").trim();
     const area = String(req.body.area || "").trim();
     const serviceAreas = Array.isArray(req.body.serviceAreas) ? req.body.serviceAreas.map(x => String(x).trim()).filter(Boolean).slice(0, 30) : [];
-    if (fullName.length < 2 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ success: false, message: "Enter a valid name and email address." });
+    if (fullName.length < 2 || !email.includes("@") || email.lastIndexOf(".") <= email.indexOf("@")) return res.status(400).json({ success: false, message: "Enter a valid name and email address." });
     if (await User.exists({ email })) return res.status(409).json({ success: false, message: "An account with this email already exists." });
     const randomPassword = crypto.randomBytes(32).toString("hex");
     const user = new User({ fullName, email, phone, area, role: "field_agent", status: "active" });
@@ -160,7 +160,7 @@ router.post("/field-agents", async (req, res, next) => {
     user.passwordResetExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     await user.save();
     const profile = await FieldAgent.create({ user: user._id, active: false, serviceAreas });
-    const link = (process.env.CLIENT_ORIGIN || "").replace(/\\/$/, "") + "/#/reset?token=" + encodeURIComponent(token);
+    const link = (process.env.CLIENT_ORIGIN || "") + "/#/reset?token=" + encodeURIComponent(token);
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST", headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: "Your Kazi Safi field-agent account",
