@@ -134,6 +134,17 @@ router.post("/:projectId/milestones/:milestoneId/photos", requireAuth, requireRo
   } catch (error) { next(error); }
 });
 
+router.patch("/:projectId/cancel", requireAuth, requireRole("client"), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findOne({ _id: req.params.projectId, client: req.user._id, status: "open" });
+    if (!project) return res.status(409).json({ success: false, message: "Only an open project with no accepted quote can be cancelled here." });
+    project.status = "cancelled";
+    await project.save();
+    res.json({ success: true, project: serializeProject(project) });
+  } catch (error) { next(error); }
+});
+
 router.get("/:projectId", requireAuth, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
