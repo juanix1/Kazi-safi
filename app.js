@@ -462,10 +462,12 @@ VIEWS.forgot = async () => page(`<div class="panel" style="max-width:440px;margi
   <p class="sub">We will email you a link to choose a new password.</p>
   <form data-form="forgot"><label for="em">${t("Email")}</label><input id="em" name="email" type="email" required>
   <div style="margin-top:14px"><button class="btn btn-green" type="submit">Send link</button></div></form></div>`);
-VIEWS.reset = async () => {
-  if (!session) return loginPrompt("Open the link from your email to reset your password.");
+VIEWS.reset = async r => {
+  const token = r.query.get("token") || "";
+  if (CFG.DATA_PROVIDER === "mongodb" && !token) return page('<div class="warnbox">This reset link is missing or invalid. Request a new password reset email.</div><a href="#/forgot">Request a new link</a>');
+  if (CFG.DATA_PROVIDER !== "mongodb" && !session) return loginPrompt("Open the link from your email to reset your password.");
   return page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>Choose a new password</h2>
-  <form data-form="reset"><label for="pw">New password (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
+  <form data-form="reset"><input type="hidden" name="token" value="${esc(token)}"><label for="pw">New password (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
   <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Save")}</button></div></form></div>`);
 };
 VIEWS.signup = async r => {
@@ -1588,15 +1590,15 @@ const FORMS = {
   },
   async forgot(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.resetPasswordForEmail(String(d.get("email")).trim(), { redirectTo: location.href.split("#")[0] });
-    if (error) throw error;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/forgot-password", { email: String(d.get("email")).trim() });
+    else { const { error } = await sb.auth.resetPasswordForEmail(String(d.get("email")).trim(), { redirectTo: location.href.split("#")[0] }); if (error) throw error; }
     f.innerHTML = '<p>If that email has an account, a reset link is on its way. Check your inbox.</p>';
   },
   async reset(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.updateUser({ password: String(d.get("password")) });
-    if (error) throw error;
-    toast("Password updated."); location.hash = "#/";
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/reset-password", { token: String(d.get("token") || ""), password: String(d.get("password")) });
+    else { const { error } = await sb.auth.updateUser({ password: String(d.get("password")) }); if (error) throw error; }
+    toast("Password updated. You can now log in."); location.hash = "#/login";
   },
   async identitySubmit(f) {
     const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
