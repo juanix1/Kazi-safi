@@ -15,7 +15,8 @@ router.get("/", (req, res) => {
 
 router.get("/ready", (req, res) => {
   const piiReady = process.env.NODE_ENV !== "production" || /^[a-f0-9]{64}$/i.test(process.env.PII_ENCRYPTION_KEY || "");
-  const ready = mongoose.connection.readyState === 1 && Boolean(process.env.JWT_SECRET) && piiReady;
+  const emailReady = process.env.NODE_ENV !== "production" || Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+  const ready = mongoose.connection.readyState === 1 && Boolean(process.env.JWT_SECRET) && piiReady && emailReady;
   res.status(ready ? 200 : 503).json({ success: ready, ready });
 });
 
