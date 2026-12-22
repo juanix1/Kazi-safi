@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { Readable } from "node:stream";
 import { requireAuth } from "../middleware/auth.js";
-import { Project, FieldAgentAssignment } from "../models/Marketplace.js";
+import { Project, FieldAgentAssignment, FundiIdentityDocument, ProjectPhoto, ProgressPhoto, StagePhoto, FieldInspection } from "../models/Marketplace.js";
 
 const router = Router();
 async function optionalAuth(req, res, next) {
@@ -94,6 +94,12 @@ router.delete("/", requireAuth, async (req, res, next) => {
     const key = String(req.query.key || "");
     const file = await mongoose.connection.db.collection("fs.files").findOne({ "metadata.key": key, "metadata.ownerId": req.user._id.toString() });
     if (!file) return res.status(404).json({ success: false, message: "File not found." });
+    const [identityRef, projectRef, progressRef, stageRef, inspectionRef] = await Promise.all([
+      FundiIdentityDocument.exists({ $or: [{ frontObjectKey: key }, { backObjectKey: key }] }),
+      ProjectPhoto.exists({ url: key }), ProgressPhoto.exists({ url: key }), StagePhoto.exists({ url: key }),
+      FieldInspection.exists({ evidence: key })
+    ]);
+    if (identityRef || projectRef || progressRef || stageRef || inspectionRef) return res.status(409).json({ success: false, message: "This file is attached to a verification or project record and cannot be deleted directly." });
     const grid = new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: "fs" });
     await grid.delete(file._id);
     res.json({ success: true });
