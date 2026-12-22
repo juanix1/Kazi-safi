@@ -104,3 +104,16 @@ test("profile API is authenticated and supports fundi profile details", async ()
   assert.match(profile, /verificationStatus/);
   assert.match(profile, /mpesaPhone/);
 });
+
+test("MongoDB data model covers legacy marketplace, safety and field operations", async () => {
+  const models = await read("../backend/models/Marketplace.js");
+  for (const model of [
+    "Dispute", "Review", "LedgerEntry", "VisitPass", "VisitCheckin",
+    "ProjectStage", "StagePhoto", "StageActivity", "Notification",
+    "SafetyReport", "FundiIdentityDocument", "FieldAgent",
+    "FieldAgentAssignment", "FieldInspection", "ProjectActivity"
+  ]) assert.match(models, new RegExp("model\\(\"" + model + "\""));
+  assert.match(models, /"unpaid", "secured", "working", "delivered", "disputed", "released", "refunded"/);
+  const projects = await read("../backend/routes/projects.js");
+  assert.match(projects, /status: "unpaid"/);
+});
