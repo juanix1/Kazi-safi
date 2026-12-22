@@ -75,6 +75,21 @@ router.patch("/users/:userId/status", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get("/fundis", async (req, res, next) => {
+  try {
+    const rows = await FundiProfile.find().populate("user", "fullName email avatarUrl status").sort({ updatedAt: -1 }).limit(200);
+    const ids = rows.map(row => row.user?._id).filter(Boolean);
+    const identity = await FundiIdentityDocument.find({ fundi: { $in: ids } }).select("fundi status");
+    const identityByUser = new Map(identity.map(row => [row.fundi.toString(), row.status]));
+    res.json({ success: true, fundis: rows.filter(row => row.user).map(row => ({
+      userId: row.user._id.toString(), fullName: row.user.fullName, email: row.user.email,
+      accountStatus: row.user.status, avatarUrl: row.user.avatarUrl || null,
+      verificationStatus: row.verificationStatus, identityStatus: identityByUser.get(row.user._id.toString()) || "not_submitted",
+      portfolioCount: row.portfolio.length, skills: row.skills, serviceAreas: row.serviceAreas
+    })) });
+  } catch (error) { next(error); }
+});
+
 router.patch("/fundis/:userId/verification", async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.userId)) return res.status(400).json({ success: false, message: "Invalid fundi ID." });
@@ -82,6 +97,11 @@ router.patch("/fundis/:userId/verification", async (req, res, next) => {
     if (!["pending", "verified", "rejected"].includes(verificationStatus)) return res.status(400).json({ success: false, message: "Invalid verification status." });
     const user = await User.findOne({ _id: req.params.userId, role: "fundi" });
     if (!user) return res.status(404).json({ success: false, message: "Fundi not found." });
+    const currentProfile = await FundiProfile.findOne({ user: user._id });
+    const identity = await FundiIdentityDocument.findOne({ fundi: user._id, status: "approved" });
+    if (verificationStatus === "verified" && (!identity || !user.avatarUrl || !currentProfile || currentProfile.portfolio.length < 1)) {
+      return res.status(409).json({ success: false, message: "Before verification, approve the fundi ID, confirm their profile photo, and review at least one portfolio image." });
+    }
     const profile = await FundiProfile.findOneAndUpdate(
       { user: user._id }, { $set: { verificationStatus } },
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
