@@ -788,12 +788,14 @@ VIEWS.project = async r => {
     const disputeCards = disputes.map(d => '<div class="disp"><b>Project dispute</b> <span class="badge">' + esc(d.status) + '</span><p>' + esc(d.reason) + '</p></div>').join("");
     const timeline = activity.map(a => '<div class="mrow"><b>' + esc(a.action.replace(/_/g, " ")) + '</b><div class="meta">' + esc(a.actor?.fullName || "System") + ' · ' + fmtT(a.createdAt) + '</div></div>').join("");
     const chat = p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a><button class="btn btn-ghost btn-sm" type="button" data-act="openSafetyReport" data-project="' + p.id + '">Report safety concern</button></div>' : "";
+    const cancelButton = isClient && p.status === "open" ? '<button class="btn btn-red btn-sm" data-act="cancelMongoProject" data-id="' + p.id + '">Cancel project</button>' : "";
     const propose = isFundi && ["hired", "in_progress"].includes(p.status) ? '<div class="panel"><h3>Propose a work stage</h3><form data-form="stageAdd" data-pid="' + p.id + '"><label>Stage title</label><input name="title" required minlength="2" maxlength="100"><label>Details</label><textarea name="description" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit stage for approval</button></form></div>' : "";
     const disputeForm = (isClient || isFundi) && !disputes.some(d => d.status === "open") ? '<div class="panel"><h3>Raise a dispute</h3><form data-form="dispute" data-pid="' + p.id + '"><label>Explain the issue</label><textarea name="reason" required minlength="10" maxlength="3000"></textarea><button class="btn btn-red btn-sm" type="submit">Submit dispute</button></form><p class="note">A dispute records the issue for review. It does not move or refund money.</p></div>' : "";
     const reviewForm = isClient && p.status === "completed" ? '<div class="panel"><h3>Review your fundi</h3><form data-form="review" data-pid="' + p.id + '"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>Review</label><textarea name="body" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit review</button></form></div>' : "";
     return page('<a class="meta" href="#/projects">&larr; My projects</a><div class="panel" style="margin-top:10px"><h2>' + esc(p.title) + '</h2><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + (p.deadline ? ' · Needed by ' + fmtD(p.deadline) : '') + '</div><p style="margin-top:8px">' + esc(p.description) + '</p><p class="meta">Client: ' + esc(p.client?.fullName || "Client") + (p.fundi ? ' · Fundi: ' + esc(p.fundi.fullName) : "") + '</p></div>' +
       (projectPhotos ? '<h3 style="margin:18px 0 8px">Project reference photos</h3><div class="pics">' + projectPhotos + '</div>' : '') +
       (progressPhotos ? '<h3 style="margin:18px 0 8px">Work progress photos</h3><div class="pics">' + progressPhotos + '</div>' : '') +
+      cancelButton +
       (quoteCards ? '<h3 style="margin:18px 0 8px">Quotes</h3>' + quoteCards : '') +
       (msCards ? '<h3 style="margin:18px 0 8px">Milestones</h3>' + msCards : '<p class="note">Milestones appear after a quote is accepted. Payments are not enabled yet.</p>') +
       (stages.length ? '<h3 style="margin:18px 0 8px">Work stages</h3>' + stageCards : '') + propose +
@@ -1411,6 +1413,11 @@ const ACTS = {
   acceptBid(el) {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
+  },
+  async cancelMongoProject(el) {
+    if (!confirm("Cancel this open project? It cannot be cancelled here after a quote has been accepted.")) return;
+    await window.KS_API.patch("/projects/" + el.dataset.id + "/cancel", {});
+    toast("Project cancelled."); refresh();
   },
   async mongoMilestoneAction(el) {
     const action = el.dataset.action;
