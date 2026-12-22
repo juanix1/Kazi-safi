@@ -184,6 +184,7 @@ const fundiIdentityDocumentSchema = new Schema({
   status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
   reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   reviewedAt: Date,
+  reviewNote: { type: String, maxlength: 2000, default: "" },
   reviewNote: { type: String, maxlength: 2000, default: "" }
 }, { timestamps: true });
 
