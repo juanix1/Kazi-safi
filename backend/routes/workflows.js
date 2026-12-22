@@ -44,6 +44,7 @@ router.post("/projects/:projectId/visit-passes", requireRole("client"), async (r
       status: "issued", expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
       pinExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000)
     });
+    await Notification.create({ user: project.fundi, type: "visit_pass_issued", title: "A project visit pass is ready", body: "Your client has issued a visit pass. Ask them to share the one-time code and PIN through the project chat.", link: "/projects" });
     res.status(201).json({ success: true, visitPass: { id: pass._id.toString(), token, pin, expiresAt: pass.expiresAt } });
   } catch (error) { next(error); }
 });
