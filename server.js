@@ -19,6 +19,10 @@ if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 app.use(helmet());
 app.use((req, res, next) => {
   const origin = req.headers.origin;
+  const isMutation = !["GET", "HEAD", "OPTIONS"].includes(req.method);
+  if (isMutation && origin && !allowedOrigins.includes(origin)) {
+    return res.status(403).json({ success: false, message: "Request origin is not allowed." });
+  }
   if (origin && allowedOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
