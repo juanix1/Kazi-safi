@@ -1,7 +1,7 @@
 import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { Project, Quote, Milestone } from "../models/Marketplace.js";
+import { Project, Quote, Milestone, ProjectPhoto, ProgressPhoto } from "../models/Marketplace.js";
 
 const router = Router();
 
@@ -41,7 +41,14 @@ router.get("/", async (req, res, next) => {
       Project.find(filter).populate("client", "fullName").sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
       Project.countDocuments(filter)
     ]);
-    res.json({ success: true, projects: projects.map(serializeProject), page, limit, total });
+    const photoRows = projects.length ? await ProjectPhoto.find({ project: { $in: projects.map(p => p._id) } }).sort({ createdAt: 1 }) : [];
+    const photosByProject = new Map();
+    for (const photo of photoRows) {
+      const key = photo.project.toString();
+      if (!photosByProject.has(key)) photosByProject.set(key, []);
+      photosByProject.get(key).push({ key: photo.url, caption: photo.caption || "" });
+    }
+    res.json({ success: true, projects: projects.map(p => ({ ...serializeProject(p), photos: photosByProject.get(p._id.toString()) || [] })), page, limit, total });
   } catch (error) { next(error); }
 });
 
@@ -94,6 +101,39 @@ router.get("/mine", requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.post("/:projectId/photos", requireAuth, requireRole("client"), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findOne({ _id: req.params.projectId, client: req.user._id });
+    if (!project) return res.status(404).json({ success: false, message: "Project not found." });
+    const key = String(req.body.key || "");
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "project-photos"
+    });
+    if (!file) return res.status(400).json({ success: false, message: "Upload a valid project photo first." });
+    const photo = await ProjectPhoto.create({ project: project._id, uploadedBy: req.user._id, url: key, caption: String(req.body.caption || "").slice(0, 300) });
+    res.status(201).json({ success: true, photo: { key: photo.url, caption: photo.caption } });
+  } catch (error) { next(error); }
+});
+
+router.post("/:projectId/milestones/:milestoneId/photos", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    if (![req.params.projectId, req.params.milestoneId].every(mongoose.isValidObjectId)) return res.status(400).json({ success: false, message: "Invalid project or milestone ID." });
+    const [project, milestone] = await Promise.all([
+      Project.findOne({ _id: req.params.projectId, fundi: req.user._id }),
+      Milestone.findOne({ _id: req.params.milestoneId, project: req.params.projectId, status: "working" })
+    ]);
+    if (!project || !milestone) return res.status(404).json({ success: false, message: "Active project milestone not found." });
+    const key = String(req.body.key || "");
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "progress"
+    });
+    if (!file) return res.status(400).json({ success: false, message: "Upload a valid progress photo first." });
+    const photo = await ProgressPhoto.create({ project: project._id, milestone: milestone._id, uploadedBy: req.user._id, url: key, caption: String(req.body.caption || "").slice(0, 300) });
+    res.status(201).json({ success: true, photo: { key: photo.url, caption: photo.caption } });
+  } catch (error) { next(error); }
+});
+
 router.get("/:projectId", requireAuth, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
@@ -104,15 +144,19 @@ router.get("/:projectId", requireAuth, async (req, res, next) => {
     const isAssignedFundi = project.fundi?._id?.toString() === userId;
     const isAdmin = req.user.role === "admin";
     if (!isOwner && !isAssignedFundi && !isAdmin) return res.status(403).json({ success: false, message: "You cannot view this project." });
-    const [quotes, milestones] = await Promise.all([
+    const [quotes, milestones, projectPhotos, progressPhotos] = await Promise.all([
       isOwner || isAdmin ? Quote.find({ project: project._id }).populate("fundi", "fullName").sort({ createdAt: -1 }) : [],
-      Milestone.find({ project: project._id }).sort({ sequence: 1 })
+      Milestone.find({ project: project._id }).sort({ sequence: 1 }),
+      ProjectPhoto.find({ project: project._id }).sort({ createdAt: 1 }),
+      ProgressPhoto.find({ project: project._id }).sort({ createdAt: 1 })
     ]);
     res.json({
       success: true,
       project: serializeProject(project),
       quotes: quotes.map(q => ({ id: q._id.toString(), fundi: q.fundi?.fullName, fundiId: q.fundi?._id?.toString(), amount: q.amount, message: q.message, estimatedDays: q.estimatedDays, status: q.status })),
-      milestones: milestones.map(m => ({ id: m._id.toString(), title: m.title, description: m.description, sequence: m.sequence, percentage: m.percentage, amount: m.amount, status: m.status, approvedAt: m.approvedAt || null }))
+      milestones: milestones.map(m => ({ id: m._id.toString(), title: m.title, description: m.description, sequence: m.sequence, percentage: m.percentage, amount: m.amount, status: m.status, approvedAt: m.approvedAt || null })),
+      photos: projectPhotos.map(photo => ({ key: photo.url, caption: photo.caption || "" })),
+      progressPhotos: progressPhotos.map(photo => ({ key: photo.url, milestoneId: photo.milestone.toString(), caption: photo.caption || "", uploadedAt: photo.createdAt }))
     });
   } catch (error) { next(error); }
 });
