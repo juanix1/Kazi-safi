@@ -33,6 +33,7 @@ router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
     if (![...PUBLIC_BUCKETS, ...PRIVATE_BUCKETS].includes(bucketName)) return res.status(400).json({ success: false, message: "Invalid file category." });
     if (!key || key.length > 500 || key.includes("..") || !key.startsWith(userId + "/")) return res.status(400).json({ success: false, message: "Invalid file key." });
     if (bucketName === "identity-documents" && req.file.size > 5 * 1024 * 1024) return res.status(400).json({ success: false, message: "Identity files must be 5 MB or smaller." });
+    if (bucketName !== "identity-documents" && !["image/jpeg", "image/png", "image/webp"].includes(req.file.mimetype)) return res.status(400).json({ success: false, message: "This file category accepts images only." });
     if (bucketName === "progress") {
       if (!mongoose.isValidObjectId(projectId) || !await Project.exists({ _id: projectId, fundi: req.user._id })) return res.status(403).json({ success: false, message: "Only the assigned fundi can upload progress evidence." });
     }
