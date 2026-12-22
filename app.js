@@ -613,6 +613,22 @@ VIEWS.jobs = async r => {
   if (!session) return loginPrompt("Log in as a fundi to see open jobs.");
   if (!me) return noProfile();
   if (me.role !== "fundi" || !myFundi || myFundi.status !== "verified") return page('<div class="warnbox">The job board is available only to verified fundis. Complete your profile and wait for Kazi Safi verification.</div>');
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const [jr, qr] = await Promise.all([window.KS_API.get("/projects?limit=30"), window.KS_API.get("/projects/quotes/mine")]);
+    const jobs = jr.projects || [], quotes = qr.quotes || [];
+    let filter = "All";
+    const draw = () => {
+      const shown = jobs.filter(j => filter === "All" || j.category === filter);
+      $("jobGrid").innerHTML = shown.map(j => {
+        const q = quotes.find(x => x.projectId === j.id);
+        return '<div class="proj"><h3>' + esc(j.title) + '</h3><div class="meta">' + esc(j.category || "") + ' · ' + esc(j.location) + ' · Budget ' + ksh(j.budget) + '</div><p>' + esc(j.description) + '</p><button class="btn btn-green btn-sm" data-act="quote" data-pid="' + j.id + '" data-budget="' + j.budget + '" data-title="' + esc(j.title) + '" data-price="' + (q ? q.amount : "") + '" data-msg="' + esc(q ? q.message : "") + '">' + (q ? "Change quote" : "Send quote") + '</button></div>';
+      }).join("") || '<p class="empty">No open jobs right now.</p>';
+      $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+    };
+    afterRender = () => { $("chips").onclick = e => { const c=e.target.closest(".chip"); if(c){filter=c.dataset.c;draw();} }; draw(); };
+    const cats = ["All", ...new Set(jobs.map(j => j.category).filter(Boolean))];
+    return page('<h2>Job board</h2><p class="sub">Open jobs from clients. Send your best price.</p><div class="chips" id="chips">' + cats.map(c => '<button class="chip" data-c="' + esc(c) + '">' + esc(c) + '</button>').join("") + '</div><div id="jobGrid"></div>');
+  }
   const [jobs, mine] = await Promise.all([
     db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("bids").select("*").eq("fundi_id", me.id))
