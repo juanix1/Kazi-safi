@@ -764,7 +764,7 @@ VIEWS.project = async r => {
     const quoteCards = isClient && p.status === "open" ? quotes.map(q =>
       '<div class="proj"><h3>' + esc(q.fundi || "Fundi") + ' · ' + ksh(q.amount) + '</h3><p>' + esc(q.message || "") + '</p><button class="btn btn-green btn-sm" data-act="acceptMongoQuote" data-pid="' + p.id + '" data-qid="' + q.id + '">Accept quote</button></div>'
     ).join("") : "";
-    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%</div>' + (isClient && m.status === "unpaid" ? '<button class="btn btn-green btn-sm" data-act="pay" data-ms="' + m.id + '" data-amt="' + m.amount + '">Pay milestone with M-Pesa</button>' : '') + '</div>').join("");
+    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%' + (m.approvedAt ? ' · Client accepted' : '') + '</div>' + (isClient && m.status === "unpaid" ? '<button class="btn btn-green btn-sm" data-act="pay" data-ms="' + m.id + '" data-amt="' + m.amount + '">Pay milestone with M-Pesa</button>' : '') + (isFundi && m.status === "secured" ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="start">Start work</button>' : '') + (isFundi && m.status === "working" ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="deliver">Mark delivered</button>' : '') + (isClient && m.status === "delivered" && !m.approvedAt ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="accept">Accept delivery</button>' : '') + '</div>').join("");
     const stageCards = stages.map(st => '<div class="proj"><b>' + esc(st.title) + '</b><div class="meta">Stage ' + (st.sequence + 1) + ' · ' + esc(st.status) + '</div><p>' + esc(st.description || "") + '</p><div class="actions">' +
       (isClient && st.status === "proposed" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="approve">Approve stage</button><button class="btn btn-red btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="reject">Request changes</button>' : '') +
       (isFundi && st.status === "approved" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="start">Start stage</button>' : '') +
@@ -1365,6 +1365,14 @@ const ACTS = {
   acceptBid(el) {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
+  },
+  async mongoMilestoneAction(el) {
+    const action = el.dataset.action;
+    const prompt = action === "accept" ? "Accept this delivered milestone? This records your approval but does not release funds or initiate a payout." : action === "start" ? "Start work on this funded milestone?" : "Mark this milestone as delivered for the client to inspect?";
+    if (!confirm(prompt)) return;
+    await window.KS_API.patch("/projects/" + el.dataset.pid + "/milestones/" + el.dataset.ms, { action });
+    toast(action === "accept" ? "Delivery accepted. No payout was made." : action === "start" ? "Work started." : "Milestone marked as delivered.");
+    refresh();
   },
   async mongoStageAction(el) {
     const action = el.dataset.action;
