@@ -369,3 +369,18 @@ test("MongoDB project cancellation and admin account controls are role-scoped", 
   assert.match(admin, /router\.patch\("\/users\/:userId\/status"/);
   assert.match(app, /mongoAccountStatus/);
 });
+
+
+test("MongoDB site visit passes are expiring, one-time and PIN protected", async () => {
+  const workflows = await read("../backend/routes/workflows.js");
+  const model = await read("../backend/models/Marketplace.js");
+  const app = await read("../app.js");
+  assert.match(workflows, /router\.post\("\/projects\/:projectId\/visit-passes"/);
+  assert.match(workflows, /router\.post\("\/visit-passes\/check-in"/);
+  assert.match(workflows, /crypto\.createHash\("sha256"\)/);
+  assert.match(workflows, /bcrypt\.compare/);
+  assert.match(workflows, /pass\.attempts >= 5/);
+  assert.match(model, /qrTokenHash: \{ type: String, required: true, unique: true, select: false \}/);
+  assert.match(app, /issueMongoVisitPass/);
+  assert.match(app, /\/visit-passes\/check-in/);
+});
