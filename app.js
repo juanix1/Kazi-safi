@@ -1013,7 +1013,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">PayPal credentials are checked securely; this does not create or charge a payment. Live checkout remains locked until safeguarded-custody approval.</p><button class="btn btn-green btn-sm" data-act="verifyPayPal">Verify PayPal credentials</button><div style="margin-top:10px"><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></div></section>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">Pesapal is the configured checkout integration. Live payments remain disabled until safeguarded-custody and compliance approval. PayPal is not currently available in this release.</p><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></section>`;
 
   const fundiById = Object.fromEntries(fundis.map(f => [f.id, f]));
   const pendingFundiCount = allProfiles.filter(p => p.role === "fundi" && (!fundiById[p.id] || fundiById[p.id].status !== "verified")).length;
@@ -1252,11 +1252,10 @@ const ACTS = {
       return;
     }
     if (!session || !session.access_token) throw new Error("Please sign in again before paying.");
-    openModal(`<h3>Choose payment method</h3>
-      <p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Choose the provider that suits your payment.</p>
-      <button class="btn btn-green" style="width:100%;margin:8px 0" data-act="payPesapal" data-ms="${d.ms}" data-amt="${d.amt}">Kenya · M-Pesa / cards (KES)</button>
-      <button class="btn btn-ghost" style="width:100%;margin:8px 0" data-act="payPayPal" data-ms="${d.ms}" data-amt="${d.amt}">International · PayPal / cards (USD)</button>
-      <p class="note">The final amount and currency are confirmed on the provider's secure checkout page.</p>`);
+    openModal(`<h3>Pesapal checkout</h3>
+      <p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Continue to the configured Pesapal checkout for M-Pesa or supported cards.</p>
+      <button class="btn btn-green" style="width:100%;margin:8px 0" data-act="payPesapal" data-ms="${d.ms}" data-amt="${d.amt}">Continue to Pesapal · KES</button>
+      <p class="note">PayPal is not available in this release. Live payment remains disabled until safeguarded-custody approval is complete.</p>`);
   },
   async payPesapal(el) {
     closeModal();
