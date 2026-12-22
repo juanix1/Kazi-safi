@@ -1,10 +1,10 @@
 {
   "name": "kazi-safi",
   "version": "1.0.0",
-  "description": "**Kazi safi, pesa salama.** A marketplace where people in Nairobi find skilled furniture fundis. Chat, quotes and approvals happen inside the app, and money is meant to be held safely until the client approves each milestone.",
+  "description": "Kazi safi, pesa salama. A marketplace where people in Nairobi find skilled furniture fundis. Chat, quotes and approvals happen inside the app, and money is meant to be held safely until the client approves each milestone.",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test",
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
