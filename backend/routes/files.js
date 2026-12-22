@@ -48,7 +48,7 @@ router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
     const stream = grid.openUploadStream(req.file.originalname.slice(0, 180), {
       contentType: req.file.mimetype,
       metadata: {
-        key, ownerId: userId, bucket: bucketName,
+        key, ownerId: userId, bucket: bucketName, contentType: req.file.mimetype,
         visibility: PRIVATE_BUCKETS.has(bucketName) ? "private" : "public",
         ...(projectId ? { projectId } : {}),
         ...(assignmentId ? { assignmentId } : {}),
@@ -80,8 +80,8 @@ router.get("/", optionalAuth, async (req, res, next) => {
     }
     if (file.metadata.visibility !== "public" && !isOwner && !isAdmin && !projectParticipant) return res.status(404).json({ success: false, message: "File not found." });
     const grid = new mongoose.mongo.GridFSBucket(db, { bucketName: "fs" });
-    res.setHeader("Content-Type", file.contentType || "application/octet-stream");
-    res.setHeader("Content-Length", file.length);
+    res.setHeader("Content-Type", file.metadata?.contentType || "application/octet-stream");
+    res.setHeader("Content-Length", Number(file.length));
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Cache-Control", file.metadata.visibility === "public" ? "public, max-age=3600" : "private, no-store");
     grid.openDownloadStream(file._id).on("error", next).pipe(res);
