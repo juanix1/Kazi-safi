@@ -1277,6 +1277,7 @@ const ACTS = {
     const d = el.dataset;
     openModal(`<h3>Send your quote</h3><p class="meta">${esc(d.title)} &middot; Client budget ${ksh(d.budget)}</p>
       <form data-form="quote" data-pid="${d.pid}"><label>Your price (KSh)</label><input name="price" type="number" min="1000" step="500" required value="${esc(d.price || d.budget)}">
+      <label>Estimated completion time (days)</label><input name="days" type="number" min="1" max="365" value="14" required>
       <label>Message to the client (wood, timeline, what is included)</label><textarea name="message" required>${esc(d.msg || "")}</textarea>
       <p class="note">If the client accepts, the price is split into 3 milestones: 30% / 40% / 30%. You will be paid ${100 - settings.fee}% of each after the ${settings.fee}% Kazi Safi fee.</p>
       <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Send quote")}</button></div></form>`);
@@ -1284,6 +1285,11 @@ const ACTS = {
   acceptBid(el) {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
+  },
+  acceptMongoQuote(el) {
+    if (!confirm("Accept this quote? This records the agreed price and creates milestones. It does not collect or hold money.")) return;
+    return window.KS_API.post("/projects/" + el.dataset.pid + "/accept-quote/" + el.dataset.qid, {})
+      .then(() => { toast("Quote accepted. Payments are not enabled yet."); refresh(); });
   },
   cancelProject(el) {
     if (!confirm("Cancel this project?")) return;
@@ -1534,6 +1540,13 @@ const FORMS = {
   },
   async quote(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/quotes", {
+        amount: Number(d.get("price")), message: String(d.get("message") || "").trim(),
+        estimatedDays: Math.max(1, Number(d.get("days") || 14))
+      });
+      closeModal(); toast("Quote sent."); refresh(); return;
+    }
     await rpc("fn_submit_bid", { p_project: f.dataset.pid, p_price: parseInt(d.get("price"), 10), p_message: String(d.get("message")).trim() });
     closeModal(); toast("Quote sent."); refresh();
   },
