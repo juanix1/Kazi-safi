@@ -21,7 +21,7 @@ Create the Render service from `render.yaml`. Set the following secret values in
 - `RESEND_API_KEY` and `EMAIL_FROM`: verified Resend sender for password recovery and field-agent invitations.
 - Daraja sandbox values: `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`.
 
-The blueprint sets `CLIENT_ORIGIN=https://kazi-safi-pi.vercel.app`, `MONGODB_DB_NAME=kazi_safi`, and the callback URL. It keeps sandbox and live collections disabled by default. Never commit credentials or paste database passwords into chat. Do not expose secrets in browser JavaScript.
+The blueprint sets `CLIENT_ORIGIN=https://kazi-safi-pi.vercel.app`, allows the stable migration preview through `ALLOWED_ORIGINS`, sets `MONGODB_DB_NAME=kazi_safi`, and configures the callback URL. It keeps sandbox and live collections disabled by default. Never commit credentials or paste database passwords into chat. Do not expose secrets in browser JavaScript.
 
 For local development, copy `backend/.env.example` to a private, untracked `.env` file and use `npm install` then `npm run dev`.
 
@@ -35,7 +35,8 @@ For local development, copy `backend/.env.example` to a private, untracked `.env
 - Safety: participant safety reports and admin review endpoints.
 - Field agents: admin invitations, activation, assignment, agent inspection reports.
 - Administration: overview, users, project list, fundi identity review, fundi verification, field-agent management.
-- Files: MongoDB GridFS upload and delivery; private identity documents are owner/admin-only.
+- Files: MongoDB GridFS upload and delivery; identity documents are owner/admin-only, while progress and inspection evidence is limited to project participants and administrators.
+- Cookie-authenticated mutations require a same-origin CSRF token. The Vercel proxy keeps browser requests same-origin.
 - Payments: Daraja STK Push, Safaricom status queries, callback reconciliation, receipt/amount/phone matching, and guarded milestone status updates.
 
 ## Important security behaviour
