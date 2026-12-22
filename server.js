@@ -20,8 +20,8 @@ import paymentRoutes from "./backend/routes/payments.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
-const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
-  .split(",").map((origin) => origin.trim()).filter(Boolean);
+const allowedOrigins = [process.env.CLIENT_ORIGIN || "http://localhost:5173", ...(process.env.ALLOWED_ORIGINS || "").split(",")]
+  .map((origin) => origin.trim()).filter(Boolean);
 
 if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 
