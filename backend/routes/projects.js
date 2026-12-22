@@ -62,6 +62,23 @@ router.post("/", requireAuth, requireRole("client"), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+router.get("/mine", requireAuth, async (req, res, next) => {
+  try {
+    if (!["client", "fundi", "admin"].includes(req.user.role)) {
+      return res.status(403).json({ success: false, message: "This account cannot access marketplace projects." });
+    }
+    const filter = req.user.role === "admin"
+      ? {}
+      : req.user.role === "client" ? { client: req.user._id } : { fundi: req.user._id };
+    const projects = await Project.find(filter)
+      .populate("client", "fullName")
+      .populate("fundi", "fullName")
+      .sort({ updatedAt: -1 }).limit(100);
+    res.json({ success: true, projects: projects.map(serializeProject) });
+  } catch (error) { next(error); }
+});
+
 router.get("/:projectId", requireAuth, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
