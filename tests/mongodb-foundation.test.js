@@ -20,6 +20,9 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/routes/messages.js",
     "../backend/routes/admin.js",
     "../backend/routes/workflows.js",
+    "../backend/routes/files.js",
+    "../backend/routes/verification.js",
+    "../backend/utils/encryption.js",
     "../backend/scripts/bootstrap-admin.js",
     "../backend/.env.example"
   ]) await assert.doesNotReject(read(path), `Missing ${path}`);
@@ -41,6 +44,9 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/routes/messages.js",
     "backend/routes/admin.js",
     "backend/routes/workflows.js",
+    "backend/routes/files.js",
+    "backend/routes/verification.js",
+    "backend/utils/encryption.js",
     "backend/scripts/bootstrap-admin.js"
   ];
   for (const path of paths) {
@@ -224,4 +230,27 @@ test("MongoDB profile and portfolio image operations use the authenticated file 
   assert.match(fundis, /router\.delete\("\/me\/portfolio"/);
   assert.match(app, /window\.KS_API\.patch\("\/profile\/avatar"/);
   assert.match(app, /window\.KS_API\.post\("\/fundis\/me\/portfolio"/);
+});
+
+
+test("Fundi identity data is encrypted and private documents require controlled access", async () => {
+  const verification = await read("../backend/routes/verification.js");
+  const encryption = await read("../backend/utils/encryption.js");
+  const admin = await read("../backend/routes/admin.js");
+  const server = await read("../server.js");
+  assert.match(verification, /encryptSensitiveValue/);
+  assert.match(verification, /identity-documents/);
+  assert.match(encryption, /aes-256-gcm/);
+  assert.match(encryption, /PII_ENCRYPTION_KEY/);
+  assert.match(admin, /identity-documents/);
+  assert.ok(server.includes('app.use("/api/verification", verificationRoutes)'));
+});
+
+test("MongoDB admin UI can review identity submissions without exposing ID numbers", async () => {
+  const app = await read("../app.js");
+  const admin = await read("../backend/routes/admin.js");
+  assert.match(app, /reviewMongoIdentity/);
+  assert.match(app, /\/admin\/identity-documents/);
+  assert.match(admin, /select\("\+frontObjectKey \+backObjectKey"\)/);
+  assert.match(admin, /reviewNote/);
 });
