@@ -49,7 +49,7 @@ const milestoneSchema = new Schema({
   sequence: { type: Number, min: 1, required: true },
   percentage: { type: Number, enum: [30, 40, 30], required: true },
   amount: { type: Number, min: 0, required: true },
-  status: { type: String, enum: ["unpaid", "secured", "working", "delivered", "disputed", "released", "refunded"], default: "locked", index: true },
+  status: { type: String, enum: ["unpaid", "secured", "working", "delivered", "disputed", "released", "refunded"], default: "unpaid", index: true },
   submittedAt: Date,
   approvedAt: Date
 }, { timestamps: true });
