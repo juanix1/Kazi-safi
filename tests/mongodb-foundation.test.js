@@ -325,7 +325,7 @@ test("MongoDB field-agent invitations, activation, assignment and inspection are
   const app = await read("../app.js");
   assert.match(admin, /router\.post\("\/field-agents"/);
   assert.match(admin, /router\.patch\("\/field-agents\/:userId\/activation"/);
-  assert.match(admin, /router\.post\("\/admin\/projects\/:projectId\/field-agent-assignments"/);
+  assert.match(workflows, /router\.post\("\/admin\/projects\/:projectId\/field-agent-assignments"/);
   assert.match(workflows, /router\.get\("\/field-agent\/assignments"/);
   assert.match(workflows, /router\.post\("\/field-agent\/assignments\/:assignmentId\/inspections"/);
   assert.match(app, /mongoFieldAgentActivation/);
