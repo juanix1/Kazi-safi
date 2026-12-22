@@ -1493,6 +1493,13 @@ const FORMS = {
     const backPath = base + "-back";
     await upload("identity-documents", frontPath, front, front.type);
     await upload("identity-documents", backPath, back, back.type);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/verification/identity", {
+        legalName: String(d.get("legal_name")).trim(), idNumber: String(d.get("id_number")).trim(),
+        frontKey: frontPath, backKey: backPath, consent: true
+      });
+      await loadMe(); toast("Identity documents submitted privately for admin review."); refresh(); return;
+    }
     await rpc("fn_submit_fundi_identity", {
       p_legal_name: String(d.get("legal_name")).trim(),
       p_id_number: String(d.get("id_number")).trim(),
