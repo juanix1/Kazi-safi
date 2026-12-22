@@ -117,6 +117,44 @@ router.get("/:projectId", requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.patch("/:projectId/milestones/:milestoneId", requireAuth, async (req, res, next) => {
+  try {
+    if (![req.params.projectId, req.params.milestoneId].every(mongoose.isValidObjectId)) {
+      return res.status(400).json({ success: false, message: "Invalid project or milestone ID." });
+    }
+    const project = await Project.findById(req.params.projectId);
+    const milestone = await Milestone.findOne({ _id: req.params.milestoneId, project: req.params.projectId });
+    if (!project || !milestone) return res.status(404).json({ success: false, message: "Project milestone not found." });
+    const id = req.user._id.toString();
+    const isClient = project.client.toString() === id;
+    const isFundi = project.fundi?.toString() === id;
+    const action = String(req.body.action || "");
+    if (action === "start") {
+      if (!isFundi || milestone.status !== "secured") return res.status(409).json({ success: false, message: "Only the assigned fundi can start a milestone after safeguarded payment is confirmed." });
+      milestone.status = "working";
+      project.status = "in_progress";
+      await project.save();
+    } else if (action === "deliver") {
+      if (!isFundi || milestone.status !== "working") return res.status(409).json({ success: false, message: "Only the assigned fundi can deliver a milestone that is in progress." });
+      milestone.status = "delivered";
+      milestone.submittedAt = new Date();
+    } else if (action === "accept") {
+      if (!isClient || milestone.status !== "delivered") return res.status(409).json({ success: false, message: "Only the client can accept a delivered milestone." });
+      milestone.approvedAt = new Date();
+      const all = await Milestone.find({ project: project._id });
+      if (all.length && all.every(item => item._id.toString() === milestone._id.toString() ? true : Boolean(item.approvedAt))) {
+        project.status = "completed";
+        project.completedAt = new Date();
+        await project.save();
+      }
+    } else {
+      return res.status(400).json({ success: false, message: "Action must be start, deliver or accept." });
+    }
+    await milestone.save();
+    res.json({ success: true, milestone: { id: milestone._id.toString(), status: milestone.status, approvedAt: milestone.approvedAt || null }, moneyMoved: false });
+  } catch (error) { next(error); }
+});
+
 router.post("/:projectId/quotes", requireAuth, requireRole("fundi"), async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
