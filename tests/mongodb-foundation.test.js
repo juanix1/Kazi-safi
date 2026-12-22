@@ -304,3 +304,31 @@ test("MongoDB milestone workflow never marks payment released without a payout",
   assert.match(app, /mongoMilestoneAction/);
   assert.match(app, /does not release funds or initiate a payout/);
 });
+
+
+test("MongoDB password recovery uses one-time expiring tokens and email delivery", async () => {
+  const auth = await read("../backend/routes/auth.js");
+  const user = await read("../backend/models/User.js");
+  const app = await read("../app.js");
+  assert.match(auth, /router\.post\("\/forgot-password"/);
+  assert.match(auth, /router\.post\("\/reset-password"/);
+  assert.match(auth, /passwordResetExpiresAt/);
+  assert.match(auth, /api\.resend\.com\/emails/);
+  assert.match(user, /passwordResetTokenHash/);
+  assert.match(app, /\/auth\/forgot-password/);
+  assert.match(app, /\/auth\/reset-password/);
+});
+
+test("MongoDB field-agent invitations, activation, assignment and inspection are admin controlled", async () => {
+  const admin = await read("../backend/routes/admin.js");
+  const workflows = await read("../backend/routes/workflows.js");
+  const app = await read("../app.js");
+  assert.match(admin, /router\.post\("\/field-agents"/);
+  assert.match(admin, /router\.patch\("\/field-agents\/:userId\/activation"/);
+  assert.match(admin, /router\.post\("\/admin\/projects\/:projectId\/field-agent-assignments"/);
+  assert.match(workflows, /router\.get\("\/field-agent\/assignments"/);
+  assert.match(workflows, /router\.post\("\/field-agent\/assignments\/:assignmentId\/inspections"/);
+  assert.match(app, /mongoFieldAgentActivation/);
+  assert.match(app, /fieldAgentInvite/);
+  assert.match(app, /\/field-agent\/assignments/);
+});
