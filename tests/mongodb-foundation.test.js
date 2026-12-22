@@ -353,7 +353,7 @@ test("MongoDB progress and field-inspection evidence is private to project parti
   assert.match(files, /PRIVATE_BUCKETS = new Set\(\["identity-documents", "progress", "field-inspections"\]\)/);
   assert.match(files, /metadata\.projectId/);
   assert.match(files, /projectParticipant/);
-  assert.match(files, /metadata\.assignmentId/);
+  assert.match(files, /assignmentId \? \{ assignmentId \}/);
   assert.match(app, /assignmentId: f\.dataset\.assignment/);
   assert.match(app, /projectId: el\.dataset\.pid/);
 });
