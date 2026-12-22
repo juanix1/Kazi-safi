@@ -12,6 +12,7 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/models/Marketplace.js",
     "../backend/middleware/auth.js",
     "../backend/routes/auth.js",
+    "../backend/routes/profile.js",
     "../backend/routes/projects.js",
     "../backend/routes/health.js",
     "../backend/routes/fundis.js",
@@ -30,6 +31,7 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/models/Marketplace.js",
     "backend/middleware/auth.js",
     "backend/routes/auth.js",
+    "backend/routes/profile.js",
     "backend/routes/projects.js",
     "backend/routes/health.js",
     "backend/routes/fundis.js",
@@ -91,4 +93,14 @@ test("admin bootstrap is guarded and refuses to overwrite an existing admin", as
   assert.match(bootstrap, /ALLOW_ADMIN_BOOTSTRAP/);
   assert.match(bootstrap, /An administrator already exists/);
   assert.match(bootstrap, /password\.length < 14/);
+});
+
+test("profile API is authenticated and supports fundi profile details", async () => {
+  const profile = await read("../backend/routes/profile.js");
+  const server = await read("../server.js");
+  assert.match(server, /app\\.use\\("\\/api\\/profile", profileRoutes\\)/);
+  assert.match(profile, /router\\.use\\(requireAuth\\)/);
+  assert.match(profile, /serviceAreas/);
+  assert.match(profile, /verificationStatus/);
+  assert.match(profile, /mpesaPhone/);
 });
