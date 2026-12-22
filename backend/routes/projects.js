@@ -15,6 +15,8 @@ function serializeProject(project) {
     budget: project.budget,
     currency: project.currency,
     status: project.status,
+    deadline: project.deadline || null,
+    trackingLevel: project.trackingLevel || "standard",
     client: project.client && typeof project.client === "object" ? {
       id: project.client._id?.toString(),
       fullName: project.client.fullName
