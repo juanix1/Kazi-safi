@@ -131,4 +131,9 @@ test("project workflow APIs enforce participant and role boundaries", async () =
   assert.match(workflows, /participantProject/);
   assert.match(workflows, /moneyMoved: false/);
   assert.match(workflows, /status: "completed"/);
+  assert.match(workflows, /SafetyReport/);
+  assert.match(workflows, /FieldAgentAssignment/);
+  assert.match(workflows, /FieldInspection/);
+  const admin = await read("../backend/routes/admin.js");
+  assert.match(admin, /field-agents\\/:userId\\/activation/);
 });
