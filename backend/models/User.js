@@ -5,6 +5,8 @@ const userSchema = new mongoose.Schema({
   fullName: { type: String, required: true, trim: true, maxlength: 100 },
   email: { type: String, required: true, trim: true, lowercase: true, unique: true, index: true },
   phone: { type: String, trim: true, maxlength: 20 },
+  area: { type: String, trim: true, maxlength: 100, default: "" },
+  mpesaPhone: { type: String, trim: true, maxlength: 20, default: "" },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ["client", "fundi", "field_agent", "admin"], default: "client", index: true },
   status: { type: String, enum: ["active", "suspended", "pending"], default: "active", index: true },
