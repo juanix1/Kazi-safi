@@ -384,3 +384,13 @@ test("MongoDB site visit passes are expiring, one-time and PIN protected", async
   assert.match(app, /issueMongoVisitPass/);
   assert.match(app, /\/visit-passes\/check-in/);
 });
+
+
+test("MongoDB provider can boot without loading the Supabase SDK", async () => {
+  const index = await read("../index.html");
+  const app = await read("../app.js");
+  assert.doesNotMatch(index, /supabase-js/);
+  assert.match(app, /CFG\.DATA_PROVIDER === "mongodb"[\s\S]*?Boolean\(CFG\.API_BASE_URL\)/);
+  assert.match(app, /loadSupabaseSdk/);
+  assert.match(app, /CFG\.DATA_PROVIDER !== "mongodb" && configured\(\)/);
+});
