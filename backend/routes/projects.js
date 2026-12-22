@@ -50,11 +50,14 @@ router.post("/", requireAuth, requireRole("client"), async (req, res, next) => {
     const location = String(req.body.location || "").trim();
     const category = String(req.body.category || "").trim();
     const budget = Number(req.body.budget);
+    const deadline = req.body.deadline ? new Date(req.body.deadline) : null;
+    const trackingLevel = ["simple", "standard", "large"].includes(req.body.trackingLevel) ? req.body.trackingLevel : "standard";
     if (title.length < 4 || title.length > 160) return res.status(400).json({ success: false, message: "Project title must be 4–160 characters." });
     if (description.length < 20 || description.length > 5000) return res.status(400).json({ success: false, message: "Project description must be 20–5000 characters." });
     if (!location || location.length > 160) return res.status(400).json({ success: false, message: "Enter the project location." });
     if (!Number.isFinite(budget) || budget < 1 || budget > 100000000) return res.status(400).json({ success: false, message: "Enter a valid project budget in KES." });
-    const project = await Project.create({ client: req.user._id, title, description, location, category, budget });
+    if (deadline && Number.isNaN(deadline.getTime())) return res.status(400).json({ success: false, message: "Enter a valid project deadline." });
+    const project = await Project.create({ client: req.user._id, title, description, location, category, budget, deadline, trackingLevel });
     res.status(201).json({ success: true, project: serializeProject(project) });
   } catch (error) { next(error); }
 });
