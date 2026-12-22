@@ -27,6 +27,8 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     fullName: this.fullName,
     email: this.email,
     phone: this.phone || null,
+    area: this.area || "",
+    mpesaPhone: this.mpesaPhone || "",
     role: this.role,
     status: this.status,
     avatarUrl: this.avatarUrl || null,
