@@ -2,7 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import User from "../models/User.js";
-import { FundiProfile, Project, PaymentTransaction } from "../models/Marketplace.js";
+import { FundiProfile, Project, PaymentTransaction, FieldAgent } from "../models/Marketplace.js";
 
 const router = Router();
 router.use(requireAuth, requireRole("admin"));
@@ -77,6 +77,21 @@ router.get("/projects", async (req, res, next) => {
       fundi: p.fundi ? { id: p.fundi._id.toString(), fullName: p.fundi.fullName, email: p.fundi.email } : null,
       createdAt: p.createdAt
     })), page, limit, total });
+  } catch (error) { next(error); }
+});
+
+router.patch("/field-agents/:userId/activation", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.userId)) return res.status(400).json({ success: false, message: "Invalid field-agent ID." });
+    const active = req.body.active;
+    if (typeof active !== "boolean") return res.status(400).json({ success: false, message: "Active must be true or false." });
+    const user = await User.findOne({ _id: req.params.userId, role: "field_agent" });
+    if (!user) return res.status(404).json({ success: false, message: "Field-agent account not found." });
+    const profile = await FieldAgent.findOneAndUpdate(
+      { user: user._id }, { $set: { active } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    res.json({ success: true, fieldAgent: { userId: user._id.toString(), active: profile.active } });
   } catch (error) { next(error); }
 });
 
