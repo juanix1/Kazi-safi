@@ -2,7 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import User from "../models/User.js";
-import { FundiProfile } from "../models/Marketplace.js";
+import { FundiProfile, Review } from "../models/Marketplace.js";
 
 const router = Router();
 
@@ -23,6 +23,20 @@ router.get("/", async (req, res, next) => {
       bio: p.bio, skills: p.skills, serviceAreas: p.serviceAreas, experienceYears: p.experienceYears,
       averageRating: p.averageRating, reviewCount: p.reviewCount, verificationStatus: p.verificationStatus, portfolio: p.portfolio
     })), page, limit, total });
+  } catch (error) { next(error); }
+});
+
+router.get("/:userId/reviews", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.userId)) return res.status(400).json({ success: false, message: "Invalid fundi ID." });
+    const profile = await FundiProfile.findOne({ user: req.params.userId, verificationStatus: "verified" });
+    if (!profile) return res.status(404).json({ success: false, message: "Verified fundi not found." });
+    const reviews = await Review.find({ fundi: req.params.userId }).populate("client", "fullName")
+      .sort({ createdAt: -1 }).limit(50);
+    res.json({ success: true, reviews: reviews.map(review => ({
+      id: review._id.toString(), rating: review.rating, body: review.body,
+      clientName: review.client?.fullName || "Verified client", createdAt: review.createdAt
+    })) });
   } catch (error) { next(error); }
 });
 
@@ -59,7 +73,7 @@ router.delete("/me/portfolio", requireAuth, requireRole("fundi"), async (req, re
     const profile = await FundiProfile.findOneAndUpdate(
       { user: req.user._id }, { $pull: { portfolio: { url: key } } }, { new: true }
     );
-    const file = await (await import("mongoose")).default.connection.db.collection("fs.files").findOne({
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
       "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "portfolio"
     });
     if (file) await new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: "fs" }).delete(file._id);
