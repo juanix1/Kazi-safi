@@ -1,0 +1,141 @@
+import { Router } from "express";
+import mongoose from "mongoose";
+import { requireAuth, requireRole } from "../middleware/auth.js";
+import { Project, Quote, Milestone } from "../models/Marketplace.js";
+
+const router = Router();
+
+function serializeProject(project) {
+  return {
+    id: project._id.toString(),
+    title: project.title,
+    description: project.description,
+    category: project.category || null,
+    location: project.location,
+    budget: project.budget,
+    currency: project.currency,
+    status: project.status,
+    client: project.client && typeof project.client === "object" ? {
+      id: project.client._id?.toString(),
+      fullName: project.client.fullName
+    } : project.client?.toString(),
+    fundi: project.fundi && typeof project.fundi === "object" ? {
+      id: project.fundi._id?.toString(),
+      fullName: project.fundi.fullName
+    } : project.fundi?.toString(),
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt
+  };
+}
+
+router.get("/", async (req, res, next) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(30, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
+    const filter = { status: "open" };
+    if (req.query.category) filter.category = String(req.query.category).slice(0, 100);
+    if (req.query.location) filter.location = new RegExp(String(req.query.location).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const [projects, total] = await Promise.all([
+      Project.find(filter).populate("client", "fullName").sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Project.countDocuments(filter)
+    ]);
+    res.json({ success: true, projects: projects.map(serializeProject), page, limit, total });
+  } catch (error) { next(error); }
+});
+
+router.post("/", requireAuth, requireRole("client"), async (req, res, next) => {
+  try {
+    const title = String(req.body.title || "").trim();
+    const description = String(req.body.description || "").trim();
+    const location = String(req.body.location || "").trim();
+    const category = String(req.body.category || "").trim();
+    const budget = Number(req.body.budget);
+    if (title.length < 4 || title.length > 160) return res.status(400).json({ success: false, message: "Project title must be 4–160 characters." });
+    if (description.length < 20 || description.length > 5000) return res.status(400).json({ success: false, message: "Project description must be 20–5000 characters." });
+    if (!location || location.length > 160) return res.status(400).json({ success: false, message: "Enter the project location." });
+    if (!Number.isFinite(budget) || budget < 1 || budget > 100000000) return res.status(400).json({ success: false, message: "Enter a valid project budget in KES." });
+    const project = await Project.create({ client: req.user._id, title, description, location, category, budget });
+    res.status(201).json({ success: true, project: serializeProject(project) });
+  } catch (error) { next(error); }
+});
+
+router.get("/:projectId", requireAuth, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findById(req.params.projectId).populate("client", "fullName").populate("fundi", "fullName");
+    if (!project) return res.status(404).json({ success: false, message: "Project not found." });
+    const userId = req.user._id.toString();
+    const isOwner = project.client?._id?.toString() === userId;
+    const isAssignedFundi = project.fundi?._id?.toString() === userId;
+    const isAdmin = req.user.role === "admin";
+    if (!isOwner && !isAssignedFundi && !isAdmin) return res.status(403).json({ success: false, message: "You cannot view this project." });
+    const [quotes, milestones] = await Promise.all([
+      isOwner || isAdmin ? Quote.find({ project: project._id }).populate("fundi", "fullName").sort({ createdAt: -1 }) : [],
+      Milestone.find({ project: project._id }).sort({ sequence: 1 })
+    ]);
+    res.json({
+      success: true,
+      project: serializeProject(project),
+      quotes: quotes.map(q => ({ id: q._id.toString(), fundi: q.fundi?.fullName, fundiId: q.fundi?._id?.toString(), amount: q.amount, message: q.message, estimatedDays: q.estimatedDays, status: q.status })),
+      milestones: milestones.map(m => ({ id: m._id.toString(), title: m.title, description: m.description, sequence: m.sequence, percentage: m.percentage, amount: m.amount, status: m.status }))
+    });
+  } catch (error) { next(error); }
+});
+
+router.post("/:projectId/quotes", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findOne({ _id: req.params.projectId, status: "open" });
+    if (!project) return res.status(404).json({ success: false, message: "This project is not accepting quotes." });
+    if (project.client.toString() === req.user._id.toString()) return res.status(403).json({ success: false, message: "You cannot quote on your own project." });
+    const amount = Number(req.body.amount);
+    const estimatedDays = Number(req.body.estimatedDays);
+    const message = String(req.body.message || "").trim();
+    if (!Number.isFinite(amount) || amount < 1 || amount > 100000000) return res.status(400).json({ success: false, message: "Enter a valid quote amount in KES." });
+    if (!Number.isInteger(estimatedDays) || estimatedDays < 1 || estimatedDays > 365) return res.status(400).json({ success: false, message: "Estimated days must be between 1 and 365." });
+    const quote = await Quote.findOneAndUpdate(
+      { project: project._id, fundi: req.user._id, status: { $in: ["pending", "withdrawn"] } },
+      { $set: { amount, estimatedDays, message, status: "pending" } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    res.status(201).json({ success: true, quote: { id: quote._id.toString(), amount: quote.amount, estimatedDays: quote.estimatedDays, message: quote.message, status: quote.status } });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "You have already submitted a quote for this project." });
+    next(error);
+  }
+});
+
+router.post("/:projectId/accept-quote/:quoteId", requireAuth, requireRole("client"), async (req, res, next) => {
+  const session = await mongoose.startSession();
+  try {
+    if (![req.params.projectId, req.params.quoteId].every(mongoose.isValidObjectId)) return res.status(400).json({ success: false, message: "Invalid project or quote ID." });
+    let response;
+    await session.withTransaction(async () => {
+      const project = await Project.findOne({ _id: req.params.projectId, client: req.user._id, status: "open" }).session(session);
+      if (!project) throw Object.assign(new Error("Project not found or no longer open."), { status: 404 });
+      const quote = await Quote.findOne({ _id: req.params.quoteId, project: project._id, status: "pending" }).session(session);
+      if (!quote) throw Object.assign(new Error("Quote not found or no longer available."), { status: 404 });
+      project.fundi = quote.fundi;
+      project.status = "hired";
+      project.hiredAt = new Date();
+      await project.save({ session });
+      quote.status = "accepted";
+      await quote.save({ session });
+      await Quote.updateMany({ project: project._id, _id: { $ne: quote._id }, status: "pending" }, { $set: { status: "rejected" } }, { session });
+      const total = quote.amount;
+      const amounts = [Math.round(total * 0.30), Math.round(total * 0.40), total - Math.round(total * 0.30) - Math.round(total * 0.40)];
+      const names = ["Initial payment", "Work progress", "Final handover"];
+      await Milestone.insertMany(amounts.map((amount, index) => ({
+        project: project._id, title: names[index], sequence: index + 1,
+        percentage: [30, 40, 30][index], amount,
+        status: index === 0 ? "pending_payment" : "locked"
+      })), { session });
+      response = { projectId: project._id.toString(), quoteId: quote._id.toString(), total, milestoneAmounts: amounts };
+    });
+    res.json({ success: true, hiring: response });
+  } catch (error) {
+    next(error);
+  } finally { await session.endSession(); }
+});
+
+export default router;
