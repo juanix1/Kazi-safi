@@ -1090,15 +1090,22 @@ VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
-    const [identityResult, fundiResult, overviewResult, userResult] = await Promise.all([
+    const [identityResult, fundiResult, overviewResult, userResult, agentResult, projectResult] = await Promise.all([
       window.KS_API.get("/admin/identity-documents"), window.KS_API.get("/admin/fundis"),
-      window.KS_API.get("/admin/overview"), window.KS_API.get("/admin/users?limit=30")
+      window.KS_API.get("/admin/overview"), window.KS_API.get("/admin/users?limit=30"),
+      window.KS_API.get("/admin/field-agents"), window.KS_API.get("/admin/projects?status=open")
     ]);
     const docs = identityResult.documents || [], fundis = fundiResult.fundis || [];
     const overview = overviewResult.overview || {}, users = userResult.users || [];
+    const agents = agentResult.fieldAgents || [], openProjects = projectResult.projects || [];
     return page('<h2>Admin dashboard</h2><div class="stats">' +
       [['Users', overview.users], ['Clients', overview.clients], ['Fundis', overview.fundis], ['Projects', overview.projects], ['Open jobs', overview.openProjects]].map(x => '<div class="stat"><b>' + Number(x[1] || 0) + '</b><span>' + x[0] + '</span></div>').join("") + '</div>' +
-      '<h3 style="margin:18px 0 8px">Identity documents awaiting review</h3><p class="sub">Private ID files are visible only to administrators. Approving identity does not itself verify a fundi.</p>' +
+      '<h3 style="margin:18px 0 8px">Invite a field agent</h3><div class="panel"><form data-form="fieldAgentInvite"><label>Full name</label><input name="full_name" required minlength="2"><label>Email address</label><input name="email" type="email" required><div class="row"><div><label>Phone</label><input name="phone"></div><div><label>Home/service area</label><input name="area"></div></div><label>Service areas (comma separated)</label><input name="service_areas" placeholder="Nairobi, Kiambu, Machakos"><button class="btn btn-green btn-sm" type="submit">Send field-agent invitation</button></form></div>' +
+      '<h3 style="margin:18px 0 8px">Field agents</h3>' +
+      (agents.length ? agents.map(a => '<div class="proj"><b>' + esc(a.fullName) + '</b><div class="meta">' + esc(a.email) + ' · ' + esc(a.area) + ' · ' + (a.active ? 'Active' : 'Inactive') + '</div><button class="btn btn-ghost btn-sm" data-act="mongoFieldAgentActivation" data-id="' + a.userId + '" data-active="' + (!a.active) + '">' + (a.active ? 'Deactivate' : 'Activate') + '</button></div>').join("") : '<p class="empty">No field agents invited yet.</p>') +
+      '<h3 style="margin:18px 0 8px">Assign field inspections</h3>' +
+      (agents.filter(a => a.active).length && openProjects.length ? openProjects.map(p => '<div class="proj"><b>' + esc(p.title) + '</b><div class="meta">' + esc(p.location) + ' · ' + esc(p.status) + '</div><form data-form="fieldAgentAssign" data-pid="' + p.id + '"><label>Active field agent</label><select name="agent_id" required>' + agents.filter(a => a.active).map(a => '<option value="' + a.userId + '">' + esc(a.fullName) + '</option>').join("") + '</select><label>Inspection instructions</label><textarea name="note" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Assign inspection</button></form></div>').join("") : '<p class="empty">Activate a field agent and open a project before assigning an inspection.</p>') +
+      '<h3 style="margin:18px 0 8px">Identity documents awaiting review</h3>'<p class="sub">Private ID files are visible only to administrators. Approving identity does not itself verify a fundi.</p>' +
       (docs.length ? docs.map(d => '<div class="proj"><h3>' + esc(d.fundiName) + '</h3><div class="meta">' + esc(d.fundiEmail) + ' · Legal name: ' + esc(d.legalName) + ' · Submitted ' + fmtT(d.submittedAt) + '</div><div class="pics"><img src="' + esc(fileUrl(d.frontKey)) + '" alt="Front of ID"><img src="' + esc(fileUrl(d.backKey)) + '" alt="Back of ID"></div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="approved">Approve ID</button><button class="btn btn-red btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="rejected">Reject ID</button></div></div>').join("") : '<p class="empty">No pending identity documents.</p>') +
       '<h3 style="margin:18px 0 8px">Fundi verification</h3>' +
       (fundis.length ? fundis.map(f => '<div class="proj"><h3>' + esc(f.fullName) + ' <span class="badge">' + esc(f.verificationStatus) + '</span></h3><div class="meta">' + esc(f.email) + ' · ID: ' + esc(f.identityStatus) + ' · Portfolio photos: ' + f.portfolioCount + ' · Account: ' + esc(f.accountStatus) + '</div><div class="actions">' +
@@ -1343,6 +1350,10 @@ const ACTS = {
       '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
       '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
   },
+  async mongoFieldAgentActivation(el) {
+    await window.KS_API.patch("/admin/field-agents/" + el.dataset.id + "/activation", { active: el.dataset.active === "true" });
+    toast("Field-agent access updated."); refresh();
+  },
   async mongoFundiVerification(el) {
     if (!confirm((el.dataset.status === "verified" ? "Verify" : "Reject") + " this fundi? Verification requires approved ID, profile photo and at least one portfolio image.")) return;
     await window.KS_API.patch("/admin/fundis/" + el.dataset.id + "/verification", { verificationStatus: el.dataset.status });
@@ -1531,6 +1542,22 @@ const ACTS = {
 const normPhone = s => { s = String(s || "").replace(/[\s\-().]/g, ""); if (s.startsWith("+")) s = s.slice(1); if (s.startsWith("0")) s = "254" + s.slice(1); return s; };
 const validPhone = s => /^254[17]\d{8}$/.test(s);
 const FORMS = {
+  async fieldAgentInvite(f) {
+    const d = new FormData(f);
+    const serviceAreas = String(d.get("service_areas") || "").split(",").map(x => x.trim()).filter(Boolean);
+    await window.KS_API.post("/admin/field-agents", {
+      fullName: String(d.get("full_name") || "").trim(), email: String(d.get("email") || "").trim(),
+      phone: String(d.get("phone") || "").trim(), area: String(d.get("area") || "").trim(), serviceAreas
+    });
+    toast("Field-agent invitation sent. Activate the account after confirming their details."); refresh();
+  },
+  async fieldAgentAssign(f) {
+    const d = new FormData(f);
+    await window.KS_API.post("/admin/projects/" + f.dataset.pid + "/field-agent-assignments", {
+      agentId: String(d.get("agent_id")), note: String(d.get("note") || "").trim()
+    });
+    toast("Field inspection assigned."); refresh();
+  },
   async fieldAgentEnroll(f) {
     if (!me || me.role !== "admin") throw new Error("Admins only.");
     const d=new FormData(f);
