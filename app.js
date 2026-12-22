@@ -1045,6 +1045,12 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/admin/identity-documents");
+    const docs = result.documents || [];
+    return page('<h2>Admin dashboard</h2><p class="sub">Review private fundi identity submissions. Approval here confirms identity documents only; fundi marketplace verification remains a separate review.</p>' +
+      (docs.length ? docs.map(d => '<div class="proj"><h3>' + esc(d.fundiName) + '</h3><div class="meta">' + esc(d.fundiEmail) + ' · Legal name: ' + esc(d.legalName) + ' · Submitted ' + fmtT(d.submittedAt) + '</div><div class="pics"><img src="' + esc(fileUrl(d.frontKey)) + '" alt="Front of ID"><img src="' + esc(fileUrl(d.backKey)) + '" alt="Back of ID"></div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="approved">Approve ID</button><button class="btn btn-red btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="rejected">Reject ID</button></div></div>').join("") : '<p class="empty">No pending identity documents.</p>'));
+  }
   const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
@@ -1280,6 +1286,13 @@ const ACTS = {
       '<label>Reason</label><select name="category" required><option value="identity_concern">Identity or impersonation concern</option><option value="unsafe_behaviour">Unsafe behaviour</option><option value="harassment">Harassment or threats</option><option value="fraud_or_payment">Suspected fraud or off-platform payment</option><option value="work_quality">Serious work-quality concern</option><option value="other">Other</option></select>' +
       '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
       '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
+  },
+  async reviewMongoIdentity(el) {
+    const reviewNote = el.dataset.status === "rejected" ? window.prompt("Explain what the fundi must correct:") : "";
+    if (el.dataset.status === "rejected" && (!reviewNote || reviewNote.trim().length < 5)) return;
+    if (!confirm((el.dataset.status === "approved" ? "Approve" : "Reject") + " these identity documents?")) return;
+    await window.KS_API.patch("/admin/identity-documents/" + el.dataset.id, { status: el.dataset.status, reviewNote: reviewNote || "" });
+    toast("Identity review saved."); refresh();
   },
   async markNotification(el) {
     await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
