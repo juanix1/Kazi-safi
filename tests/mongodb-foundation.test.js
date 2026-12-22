@@ -1,0 +1,56 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+test("MongoDB API foundation files exist", async () => {
+  for (const path of [
+    "../backend/config/db.js",
+    "../backend/models/User.js",
+    "../backend/models/Marketplace.js",
+    "../backend/middleware/auth.js",
+    "../backend/routes/auth.js",
+    "../backend/routes/health.js",
+    "../backend/.env.example"
+  ]) await assert.doesNotReject(read(path), `Missing ${path}`);
+});
+
+test("backend JavaScript files pass syntax checks", async () => {
+  const paths = [
+    "server.js",
+    "backend/config/db.js",
+    "backend/models/User.js",
+    "backend/models/Marketplace.js",
+    "backend/middleware/auth.js",
+    "backend/routes/auth.js",
+    "backend/routes/health.js"
+  ];
+  for (const path of paths) {
+    const result = spawnSync(process.execPath, ["--check", path], { encoding: "utf8" });
+    assert.equal(result.status, 0, `${path} syntax error:\n${result.stderr}`);
+  }
+});
+
+test("public registration cannot assign privileged roles", async () => {
+  const auth = await read("../backend/routes/auth.js");
+  assert.match(auth, /\["client", "fundi"\]\.includes\(requestedRole\)/);
+  assert.match(auth, /password\.length < 10/);
+  assert.match(auth, /bcrypt|setPassword/);
+});
+
+test("production API requires MongoDB and a strong JWT secret", async () => {
+  const server = await read("../server.js");
+  assert.match(server, /MONGODB_URI is required/);
+  assert.match(server, /JWT_SECRET is required/);
+  assert.match(server, /await connectDB/);
+});
+
+test("payment model stores provider verification identifiers and safe states", async () => {
+  const models = await read("../backend/models/Marketplace.js");
+  assert.match(models, /checkoutRequestId/);
+  assert.match(models, /receiptNumber/);
+  assert.match(models, /"succeeded"/);
+  assert.match(models, /"reversed"/);
+});
