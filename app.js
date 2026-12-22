@@ -792,7 +792,7 @@ VIEWS.project = async r => {
         
         else act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay with M-Pesa ${ksh(m.amount)}</button><span class="meta">M-Pesa STK Push · Kazi Safi checkout</span>`;
       }
-        else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
+        else if (m.status === "secured") act = settings.demo ? '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>' : '<span class="meta">M-Pesa payment verified and funds secured. Work can proceed under the agreed milestone terms.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
         else if (m.status === "delivered") act = (settings.demo ? `<button class="btn btn-green btn-sm" data-act="approve" data-ms="${m.id}" data-amt="${m.amount}">Test approval</button>` : '<span class="meta">Delivery recorded. Payout is disabled until a matching customer payment and approved payment-partner arrangement are confirmed.</span>') + ` <button class="btn btn-red btn-sm" data-act="dispute" data-ms="${m.id}">${t("Raise dispute")}</button>`;
       } else if (isFundi) {
