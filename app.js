@@ -586,7 +586,7 @@ VIEWS.post = async r => {
     <div class="panel"><form data-form="post">
       <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
       <div class="row"><div><label for="cat">Type of work or item</label><input id="cat" name="category" list="jobCategories" required maxlength="80" value="${esc(pf && pf.specialities[0] ? pf.specialities[0] : "")}" placeholder="Choose a suggestion or type your own (e.g. dining table)"><datalist id="jobCategories">${CATS.map(c => `<option value="${esc(c)}">`).join("")}</datalist><p class="note">You can select a suggestion or type any item you need. Your own category is welcome.</p></div>
-      <div><label for="fsel">Who should build it?</label><select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>${fundis.map(f => `<option value="${f.id}" ${f.id === pre ? "selected" : ""}>${esc(f.name)} (${esc(f.area)})</option>`).join("")}</select></div></div>
+      <div><label for="fsel">Who should build it?</label>${CFG.DATA_PROVIDER === "mongodb" ? '<select id="fsel" name="fundi"><option value="">Let verified fundis send me quotes</option></select><p class="note">For a fair and auditable project, fundis submit a quote before you choose who to hire.</p>' : '<select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>' + fundis.map(f => '<option value="' + f.id + '" ' + (f.id === pre ? "selected" : "") + '>' + esc(f.name) + ' (' + esc(f.area) + ')</option>').join("") + '</select>'}</div></div>
       <div class="row"><div><label for="area">${t("Your area")}</label><input id="area" name="area" list="areas" required value="${esc(me.area || "")}"></div>
       <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
@@ -606,7 +606,7 @@ VIEWS.post = async r => {
         <div><label>Wood</label><select id="eWood" data-change="est"><option value="0.85">Pine</option><option value="1" selected>Cypress</option><option value="1.25">Mvule</option><option value="1.5">Mahogany</option></select></div></div>
         <div class="row"><div><label>Finish</label><select id="eFin" data-change="est"><option value="1">Basic varnish</option><option value="1.2" selected>Premium polish</option></select></div><div></div></div>
         <p class="note">Rough range for the chosen type of work: <b id="eOut"></b> <button type="button" class="btn btn-ghost btn-sm" data-act="useEst">Use this budget</button></p></details>
-      <div class="safe-bar" style="margin-top:14px">Your money is only paid in 3 milestones (30% / 40% / 30%) and each one is released only after you approve. Money paid outside the app is not protected.</div>
+      <div class="safe-bar" style="margin-top:14px">${CFG.DATA_PROVIDER === "mongodb" ? "Milestones are tracked in 30% / 40% / 30% stages. M-Pesa collections and payouts are currently disabled until safeguarded custody is approved. Do not send money outside the verified app flow." : "Your money is only paid in 3 milestones (30% / 40% / 30%) and each one is released only after you approve. Money paid outside the app is not protected."}</div>
       <div style="margin-top:8px"><button class="btn btn-green" type="submit">${t("Post project")}</button></div>
     </form></div>`);
 };
