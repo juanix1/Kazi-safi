@@ -81,7 +81,7 @@ async function reconcile(checkoutRequestId, callback = null) {
   tx.rawCallback = callback || query;
   await tx.save();
 
-  const custodyEnabled = isLive() && env("PAYMENTS_ENABLED") === "true" && env("MPESA_CUSTODY_APPROVED") === "true";
+  const custodyEnabled = isLive() && env("MPESA_LIVE_PAYMENTS_ENABLED") === "true" && env("MPESA_CUSTODY_APPROVED") === "true";
   if (custodyEnabled) {
     const milestone = await Milestone.findOne({ _id: tx.milestone, project: tx.project });
     if (!milestone || Number(milestone.amount) !== Number(tx.amount)) throw new Error("Payment does not match the project milestone.");
@@ -96,7 +96,7 @@ async function reconcile(checkoutRequestId, callback = null) {
 router.post("/mpesa/initiate", requireAuth, requireRole("client"), async (req, res, next) => {
   try {
     const live = isLive();
-    if (live && (env("PAYMENTS_ENABLED") !== "true" || env("MPESA_CUSTODY_APPROVED") !== "true")) {
+    if (live && (env("MPESA_LIVE_PAYMENTS_ENABLED") !== "true" || env("MPESA_CUSTODY_APPROVED") !== "true")) {
       return res.status(403).json({ success: false, message: "Live M-Pesa collections are disabled until safeguarded custody and compliance approval are complete." });
     }
     if (!live && env("MPESA_SANDBOX_ENABLED") !== "true") {
@@ -147,7 +147,7 @@ router.post("/mpesa/check-status", requireAuth, requireRole("client"), async (re
     const tx = await PaymentTransaction.findOne({ checkoutRequestId, client: req.user._id, provider: "mpesa" });
     if (!tx) return res.status(404).json({ success: false, message: "Payment record not found." });
     if (tx.status === "succeeded") {
-      const custodyConfirmed = isLive() && env("PAYMENTS_ENABLED") === "true" && env("MPESA_CUSTODY_APPROVED") === "true";
+      const custodyConfirmed = isLive() && env("MPESA_LIVE_PAYMENTS_ENABLED") === "true" && env("MPESA_CUSTODY_APPROVED") === "true";
       return res.json({ success: true, status: "succeeded", custodyConfirmed });
     }
     const result = await querySafaricom(checkoutRequestId);
