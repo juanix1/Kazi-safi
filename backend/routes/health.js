@@ -14,7 +14,8 @@ router.get("/", (req, res) => {
 });
 
 router.get("/ready", (req, res) => {
-  const ready = mongoose.connection.readyState === 1 && Boolean(process.env.JWT_SECRET);
+  const piiReady = process.env.NODE_ENV !== "production" || /^[a-f0-9]{64}$/i.test(process.env.PII_ENCRYPTION_KEY || "");
+  const ready = mongoose.connection.readyState === 1 && Boolean(process.env.JWT_SECRET) && piiReady;
   res.status(ready ? 200 : 503).json({ success: ready, ready });
 });
 
