@@ -480,7 +480,7 @@ VIEWS.signup = async r => {
     <form data-form="signup"><input type="hidden" name="role" id="roleIn" value="${as}">
       <label for="fn">${t("Full name")}</label><input id="fn" name="full_name" required minlength="2" autocomplete="name">
       <label for="em">${t("Email")}</label><input id="em" name="email" type="email" required autocomplete="email">
-      <label for="pw">${t("Password")} (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+      <label for="pw">${t("Password")} (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
       <div class="row"><div><label for="ph">${t("Phone number")} (M-Pesa)</label><input id="ph" name="phone" inputmode="tel" placeholder="07XX XXX XXX" required></div>
       <div><label for="ar">${t("Your area")}</label><input id="ar" name="area" list="areas" required placeholder="e.g. Kikuyu"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
