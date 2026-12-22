@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import User from "../models/User.js";
 import { FundiProfile } from "../models/Marketplace.js";
@@ -35,7 +36,7 @@ router.get("/me", requireAuth, requireRole("fundi"), async (req, res, next) => {
 router.post("/me/portfolio", requireAuth, requireRole("fundi"), async (req, res, next) => {
   try {
     const key = String(req.body.key || "");
-    const file = await (await import("mongoose")).default.connection.db.collection("fs.files").findOne({
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
       "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "portfolio"
     });
     if (!file) return res.status(400).json({ success: false, message: "Upload a valid portfolio image first." });
@@ -61,7 +62,7 @@ router.delete("/me/portfolio", requireAuth, requireRole("fundi"), async (req, re
     const file = await (await import("mongoose")).default.connection.db.collection("fs.files").findOne({
       "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "portfolio"
     });
-    if (file) await new (await import("mongoose")).default.mongo.GridFSBucket((await import("mongoose")).default.connection.db, { bucketName: "fs" }).delete(file._id);
+    if (file) await new mongoose.mongo.GridFSBucket(mongoose.connection.db, { bucketName: "fs" }).delete(file._id);
     res.json({ success: true, portfolio: profile?.portfolio || [] });
   } catch (error) { next(error); }
 });
