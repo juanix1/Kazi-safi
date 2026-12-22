@@ -34,12 +34,14 @@ router.post("/register", async (req, res, next) => {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
     const phone = String(req.body.phone || "").trim();
+    const area = String(req.body.area || "").trim();
+    const mpesaPhone = String(req.body.mpesaPhone || phone).trim();
     const requestedRole = String(req.body.role || "client").toLowerCase();
     if (fullName.length < 2 || fullName.length > 100) return res.status(400).json({ success: false, message: "Enter your full name." });
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ success: false, message: "Enter a valid email address." });
     if (password.length < 10 || password.length > 128) return res.status(400).json({ success: false, message: "Password must be at least 10 characters." });
     if (!["client", "fundi"].includes(requestedRole)) return res.status(400).json({ success: false, message: "Invalid account type." });
-    const user = new User({ fullName, email, phone, role: requestedRole });
+    const user = new User({ fullName, email, phone, area, mpesaPhone, role: requestedRole });
     await user.setPassword(password);
     await user.save();
     if (requestedRole === "fundi") await FundiProfile.create({ user: user._id });
