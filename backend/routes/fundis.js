@@ -1,0 +1,56 @@
+import { Router } from "express";
+import { requireAuth, requireRole } from "../middleware/auth.js";
+import User from "../models/User.js";
+import { FundiProfile } from "../models/Marketplace.js";
+
+const router = Router();
+
+router.get("/", async (req, res, next) => {
+  try {
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(30, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
+    const filter = { verificationStatus: "verified" };
+    if (req.query.area) filter.serviceAreas = new RegExp(String(req.query.area).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    if (req.query.skill) filter.skills = new RegExp(String(req.query.skill).slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const [profiles, total] = await Promise.all([
+      FundiProfile.find(filter).populate("user", "fullName avatarUrl status")
+        .sort({ averageRating: -1, reviewCount: -1 }).skip((page - 1) * limit).limit(limit),
+      FundiProfile.countDocuments(filter)
+    ]);
+    res.json({ success: true, fundis: profiles.filter(p => p.user?.status === "active").map(p => ({
+      id: p.user._id.toString(), fullName: p.user.fullName, avatarUrl: p.user.avatarUrl || null,
+      bio: p.bio, skills: p.skills, serviceAreas: p.serviceAreas, experienceYears: p.experienceYears,
+      averageRating: p.averageRating, reviewCount: p.reviewCount, verificationStatus: p.verificationStatus
+    })), page, limit, total });
+  } catch (error) { next(error); }
+});
+
+router.get("/me", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    const profile = await FundiProfile.findOne({ user: req.user._id });
+    res.json({ success: true, profile: profile || null });
+  } catch (error) { next(error); }
+});
+
+router.put("/me", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    const bio = String(req.body.bio || "").trim();
+    const skills = Array.isArray(req.body.skills) ? req.body.skills.map(v => String(v).trim()).filter(Boolean).slice(0, 20) : [];
+    const serviceAreas = Array.isArray(req.body.serviceAreas) ? req.body.serviceAreas.map(v => String(v).trim()).filter(Boolean).slice(0, 30) : [];
+    const experienceYears = Number(req.body.experienceYears || 0);
+    if (bio.length > 2000 || skills.some(v => v.length > 60) || serviceAreas.some(v => v.length > 100)) {
+      return res.status(400).json({ success: false, message: "Profile fields exceed their allowed length." });
+    }
+    if (!Number.isInteger(experienceYears) || experienceYears < 0 || experienceYears > 80) {
+      return res.status(400).json({ success: false, message: "Enter valid years of experience." });
+    }
+    const profile = await FundiProfile.findOneAndUpdate(
+      { user: req.user._id },
+      { $set: { bio, skills, serviceAreas, experienceYears }, $setOnInsert: { verificationStatus: "pending" } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    res.json({ success: true, profile });
+  } catch (error) { next(error); }
+});
+
+export default router;
