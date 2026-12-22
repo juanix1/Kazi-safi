@@ -165,3 +165,19 @@ test("public fundi directory supports MongoDB API without changing live provider
   assert.match(app, /KS_API\.get\("\/fundis\?limit=30"\)/);
   assert.match(config, /DATA_PROVIDER: "supabase"/);
 });
+
+
+test("MongoDB auth, session restore and profile forms use the API behind the provider flag", async () => {
+  const app = await read("../app.js");
+  assert.match(app, /window\.KS_API\.post\("\/auth\/login"/);
+  assert.match(app, /window\.KS_API\.post\("\/auth\/register"/);
+  assert.match(app, /window\.KS_API\.get\("\/auth\/me"/);
+  assert.match(app, /window\.KS_API\.put\("\/profile\/me"/);
+  assert.match(app, /CFG\.DATA_PROVIDER === "mongodb"/);
+  assert.match(app, /sb\.auth\.signInWithPassword/);
+});
+
+test("Vercel frontend build includes the browser API client", async () => {
+  const config = JSON.parse(await read("../vercel.json"));
+  assert.match(config.buildCommand, /cp .*api\.js/);
+});
