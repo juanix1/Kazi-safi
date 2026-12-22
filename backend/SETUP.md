@@ -1,61 +1,64 @@
 # Kazi Safi — MongoDB migration branch setup
 
-This branch is the isolated MongoDB migration: `migration/mongodb-atlas`. It is not the live production frontend and must not be merged into `main` until the migration acceptance checks pass.
+This is the isolated migration branch: `migration/mongodb-atlas`. Production remains on Supabase until every acceptance gate below passes. Do not merge this branch into `main` or change the live Vercel provider flag early.
 
 ## Architecture
 
-- Existing website: Vercel (still uses the legacy Supabase client).
-- New API: Node.js + Express, intended for Render.
-- Primary migration database: MongoDB Atlas, database `kazi_safi`.
-- API entry point: repository-root `server.js`.
-- Health endpoint: `GET /api/health`.
+- Frontend: Vercel project `kazi-safi`.
+- API: Node.js + Express on Render, defined by root `render.yaml`.
+- Database and GridFS file storage: MongoDB Atlas, database `kazi_safi`.
+- Frontend API path: same-origin `/api`, proxied by Vercel to `https://kazi-safi-mongodb-api.onrender.com/api`.
+- API entry point: root `server.js`.
+- Readiness endpoint: `GET /api/health/ready`.
 
-## Required API environment variables
+## Render environment
 
-Set these only in the Render service's private Environment page (or in a local, untracked `.env` file):
+Create the Render service from `render.yaml`. Set the following secret values in Render's private Environment page only:
 
-- `NODE_ENV=production`
-- `MONGODB_URI=mongodb+srv://...` — Atlas URI for the restricted backend database user.
-- `MONGODB_DB_NAME=kazi_safi`
-- `JWT_SECRET` — cryptographically random secret, at least 32 characters.
-- `CLIENT_ORIGIN` — exact comma-separated browser origins allowed to call the API.
+- `MONGODB_URI`: Atlas connection URI for the restricted `kazi_safi_backend` user.
+- `JWT_SECRET`: cryptographically random secret of at least 32 characters.
+- `PII_ENCRYPTION_KEY`: exactly 64 hexadecimal characters (32 random bytes) for AES-256-GCM identity-number encryption.
+- `RESEND_API_KEY` and `EMAIL_FROM`: verified Resend sender for password recovery and field-agent invitations.
+- Daraja sandbox values: `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`.
 
-Never commit credentials or paste database passwords into chat. Do not expose a MongoDB URI or JWT secret in browser JavaScript.
+The blueprint sets `CLIENT_ORIGIN=https://kazi-safi-pi.vercel.app`, `MONGODB_DB_NAME=kazi_safi`, and the callback URL. It keeps sandbox and live collections disabled by default. Never commit credentials or paste database passwords into chat. Do not expose secrets in browser JavaScript.
 
-## Local development
+For local development, copy `backend/.env.example` to a private, untracked `.env` file and use `npm install` then `npm run dev`.
 
-```bash
-npm install
-# create a private .env file using the required variables above
-npm run dev
-```
+## Implemented MongoDB API areas
 
-The API refuses to start when the MongoDB URI or strong JWT secret is missing.
+- Authentication: registration, login, logout, session restoration, one-time expiring password reset.
+- Profiles: client/fundi profiles, profile photo uploads, fundi portfolio.
+- Marketplace: public fundi directory and reviews, project posting, project dashboards, quotes, quote acceptance, project reference photos.
+- Delivery: milestones, work stages, progress photos, project activity, disputes, reviews, notifications.
+- Communication: project-scoped inbox and messaging.
+- Safety: participant safety reports and admin review endpoints.
+- Field agents: admin invitations, activation, assignment, agent inspection reports.
+- Administration: overview, users, project list, fundi identity review, fundi verification, field-agent management.
+- Files: MongoDB GridFS upload and delivery; private identity documents are owner/admin-only.
+- Payments: Daraja STK Push, Safaricom status queries, callback reconciliation, receipt/amount/phone matching, and guarded milestone status updates.
 
-## Current MongoDB API foundation
+## Important security behaviour
 
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
-- `GET /api/projects`, `POST /api/projects`, `GET /api/projects/:projectId`
-- `POST /api/projects/:projectId/quotes`
-- `POST /api/projects/:projectId/accept-quote/:quoteId`
-- `GET /api/fundis`, `GET /api/fundis/me`, `PUT /api/fundis/me`
-- `GET /api/messages/:projectId`, `POST /api/messages/:projectId`
-- Admin-only: `GET /api/admin/overview`, `GET /api/admin/users`, `PATCH /api/admin/users/:userId/status`, `PATCH /api/admin/fundis/:userId/verification`, `GET /api/admin/projects`
+- Fundi verification requires approved identity documents, a profile photo, and at least one reviewed portfolio image.
+- ID numbers are encrypted with AES-256-GCM. Production refuses to start without `PII_ENCRYPTION_KEY`.
+- Production readiness also requires configured email delivery.
+- M-Pesa sandbox is disabled by default. Live collections require both `MPESA_LIVE_PAYMENTS_ENABLED=true` and `MPESA_CUSTODY_APPROVED=true`.
+- A successful Daraja receipt does not automatically release funds. The current API records client acceptance and milestone state only; no fundi payout or refund execution is implemented.
+- A normal PayBill/Till settlement is not escrow or safeguarded custody. Keep real-money collections and payouts disabled until a compliant custody/payout/refund arrangement and Kenyan legal/security review are complete.
 
-Public registration permits only client and fundi roles. Fundi profiles begin in pending verification. Admin and field-agent privileges cannot be self-assigned. The initial administrator is created with the guarded one-time `npm run bootstrap:admin` script after setting `ADMIN_EMAIL`, `ADMIN_FULL_NAME`, `ADMIN_PASSWORD`, and (in production) `ALLOW_ADMIN_BOOTSTRAP=true`; remove the bootstrap flag and credentials immediately after success. Messaging is limited to the client and assigned fundi for a project (or an administrator).
+## Data migration and cutover gates
 
-## Data migration
+The legacy Supabase project and live website are intentionally left unchanged. Before cutover:
 
-The existing Supabase project and frontend are intentionally left unchanged. Export and map legacy users, projects, fundi profiles, quotes, milestones, messages, payment records, and storage references before switching traffic. Password hashes and Supabase auth identities may not be portable; plan a secure account-claim/password-reset process rather than copying credentials.
+1. Export Supabase Auth users, all application tables, and all storage objects.
+2. Import records with stable legacy-ID mapping and account-claim/password-reset handling.
+3. Verify record counts, references, project histories, reviews, messages, and payment audit records.
+4. Verify storage object counts and private/public access rules.
+5. Configure Render secrets, deploy, and confirm `/api/health/ready`.
+6. Run automated CI and test registration, login, password recovery, profile uploads, project creation, quotes, project messaging, field-agent workflows, admin controls, and sandbox callbacks.
+7. Configure Vercel's `/api` proxy and test the production-domain cookie/session behaviour.
+8. Only then set `DATA_PROVIDER: "mongodb"` on the migration branch, deploy a preview, and perform final acceptance testing.
+9. Switch the production Vercel deployment only after the preview is verified and a rollback path is documented.
 
-Do not delete, pause, or modify the legacy Supabase project during the migration. Keep it available for rollback until reconciliation and acceptance testing are complete.
-
-## Payments and legal safeguards
-
-M-Pesa is not yet migrated to this Express API. The old Supabase Edge Function is not the MongoDB payment integration. The MongoDB payment transaction model is only a data foundation.
-
-Keep live payments and fundi payouts disabled. A normal PayBill/Till settlement is not escrow or safeguarded custody. Before accepting real customer money, obtain a compliant payment-provider arrangement for holding, releasing, and refunding marketplace funds, implement server-side Daraja callbacks and reconciliation, and complete Kenya legal/security review. Retain historical payment records for audit.
-
-## Deployment status
-
-The API code is not yet deployed or connected to the website. Before deployment, configure the private Render environment variables, verify Atlas network access and the health endpoint, run the automated tests, then complete frontend migration and end-to-end acceptance tests. Do not change the production Vercel deployment until those checks pass.
+Do not pause, delete, or modify the legacy Supabase project during migration. Keep it available for rollback until post-cutover reconciliation is complete.
