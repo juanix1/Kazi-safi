@@ -26,6 +26,8 @@ services:
         sync: false
       - key: CLIENT_ORIGIN
         value: https://kazi-safi-pi.vercel.app
+      - key: ALLOWED_ORIGINS
+        value: https://kazi-safi-git-migration-mongodb-atlas-njia1.vercel.app
       - key: MPESA_ENV
         value: sandbox
       - key: MPESA_CONSUMER_KEY
