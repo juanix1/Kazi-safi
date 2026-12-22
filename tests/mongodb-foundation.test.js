@@ -394,3 +394,12 @@ test("MongoDB provider can boot without loading the Supabase SDK", async () => {
   assert.match(app, /loadSupabaseSdk/);
   assert.match(app, /CFG\.DATA_PROVIDER !== "mongodb" && configured\(\)/);
 });
+
+
+test("Production API accepts the verified production domain and a separately configured preview origin", async () => {
+  const server = await read("../server.js");
+  const render = await read("../render.yaml");
+  assert.match(server, /process\.env\.ALLOWED_ORIGINS/);
+  assert.match(render, /ALLOWED_ORIGINS/);
+  assert.match(render, /kazi-safi-git-migration-mongodb-atlas-njia1\.vercel\.app/);
+});
