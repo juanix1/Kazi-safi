@@ -1,5 +1,6 @@
 import { Router } from "express";
 import mongoose from "mongoose";
+import crypto from "node:crypto";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import User from "../models/User.js";
 import { FundiProfile, Project, PaymentTransaction, FieldAgent, FundiIdentityDocument } from "../models/Marketplace.js";
@@ -128,6 +129,52 @@ router.get("/projects", async (req, res, next) => {
       createdAt: p.createdAt
     })), page, limit, total });
   } catch (error) { next(error); }
+});
+
+router.get("/field-agents", async (req, res, next) => {
+  try {
+    const rows = await FieldAgent.find().populate("user", "fullName email phone area status").sort({ updatedAt: -1 });
+    res.json({ success: true, fieldAgents: rows.filter(row => row.user).map(row => ({
+      userId: row.user._id.toString(), fullName: row.user.fullName, email: row.user.email,
+      phone: row.user.phone || "", area: row.user.area || "", accountStatus: row.user.status,
+      active: row.active, serviceAreas: row.serviceAreas
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.post("/field-agents", async (req, res, next) => {
+  try {
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) return res.status(503).json({ success: false, message: "Configure Resend email before inviting field agents." });
+    const fullName = String(req.body.fullName || "").trim();
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const phone = String(req.body.phone || "").trim();
+    const area = String(req.body.area || "").trim();
+    const serviceAreas = Array.isArray(req.body.serviceAreas) ? req.body.serviceAreas.map(x => String(x).trim()).filter(Boolean).slice(0, 30) : [];
+    if (fullName.length < 2 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ success: false, message: "Enter a valid name and email address." });
+    if (await User.exists({ email })) return res.status(409).json({ success: false, message: "An account with this email already exists." });
+    const randomPassword = crypto.randomBytes(32).toString("hex");
+    const user = new User({ fullName, email, phone, area, role: "field_agent", status: "active" });
+    await user.setPassword(randomPassword);
+    const token = crypto.randomBytes(32).toString("hex");
+    user.passwordResetTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    user.passwordResetExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await user.save();
+    const profile = await FieldAgent.create({ user: user._id, active: false, serviceAreas });
+    const link = (process.env.CLIENT_ORIGIN || "").replace(/\\/$/, "") + "/#/reset?token=" + encodeURIComponent(token);
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST", headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: process.env.EMAIL_FROM, to: [email], subject: "Your Kazi Safi field-agent account",
+        html: "<p>Hello " + fullName.replace(/[&<>\"]/g, "") + ",</p><p>An administrator created your field-agent account. Set your password using the secure link below. Your inspection access remains inactive until approved.</p><p><a href=\"" + link + "\">Set your Kazi Safi password</a></p><p>This link expires in 24 hours.</p>" })
+    });
+    if (!response.ok) {
+      await FieldAgent.deleteOne({ _id: profile._id }); await User.deleteOne({ _id: user._id });
+      return res.status(502).json({ success: false, message: "Invitation email could not be sent. No field-agent account was kept." });
+    }
+    res.status(201).json({ success: true, fieldAgent: { userId: user._id.toString(), active: false } });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: "An account with this email already exists." });
+    next(error);
+  }
 });
 
 router.patch("/field-agents/:userId/activation", async (req, res, next) => {
