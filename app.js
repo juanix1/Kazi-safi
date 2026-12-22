@@ -1349,6 +1349,12 @@ const ACTS = {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
   },
+  async mongoStageAction(el) {
+    const action = el.dataset.action;
+    if (action === "reject" && !confirm("Request changes to this proposed stage?")) return;
+    await window.KS_API.patch("/projects/" + el.dataset.pid + "/stages/" + el.dataset.stage, { action });
+    toast("Project stage updated."); refresh();
+  },
   acceptMongoQuote(el) {
     if (!confirm("Accept this quote? This records the agreed price and creates milestones. It does not collect or hold money.")) return;
     return window.KS_API.post("/projects/" + el.dataset.pid + "/accept-quote/" + el.dataset.qid, {})
@@ -1626,6 +1632,10 @@ const FORMS = {
   },
   async stageAdd(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/stages", { title: String(d.get("title")).trim(), description: String(d.get("description") || "").trim() });
+      toast("Stage proposed. The client can now review it."); refresh(); return;
+    }
     await rpc("fn_add_project_stage", { p_project: f.dataset.pid, p_title: String(d.get("title")).trim(), p_description: String(d.get("description") || "").trim() });
     toast("Stage proposed. The client can now review it."); refresh();
   },
@@ -1636,16 +1646,29 @@ const FORMS = {
   },
   async dispute(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/disputes", { reason: String(d.get("reason") || "").trim() });
+      toast("Dispute opened for administrator review. No funds were moved."); refresh(); return;
+    }
     await rpc("fn_raise_dispute", { p_milestone: f.dataset.ms, p_reason: String(d.get("reason")).trim() });
     closeModal(); toast("Dispute opened. Kazi Safi will review it."); refresh();
   },
   async safetyReport(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      if (!f.dataset.project) throw new Error("A project must be linked to this safety report.");
+      await window.KS_API.post("/projects/" + f.dataset.project + "/safety-reports", { category: String(d.get("category") || ""), description: String(d.get("details") || "").trim() });
+      closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh(); return;
+    }
     await rpc("fn_submit_safety_report", { p_reported_user: f.dataset.user, p_project: f.dataset.project || null, p_category: d.get("category"), p_details: String(d.get("details") || "").trim() });
     closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh();
   },
   async review(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/reviews", { rating: Number(d.get("rating")), body: String(d.get("body") || "").trim() });
+      toast("Thank you for your review."); refresh(); return;
+    }
     await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
     toast("Thank you for your review."); refresh();
   },
