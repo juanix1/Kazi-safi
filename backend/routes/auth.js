@@ -1,5 +1,6 @@
 import { Router } from "express";
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import User from "../models/User.js";
 import { FundiProfile } from "../models/Marketplace.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -75,6 +76,50 @@ router.post("/login", async (req, res, next) => {
     await user.save();
     issueSession(user, res);
     return res.json({ success: true, user: user.toSafeJSON() });
+  } catch (error) { next(error); }
+});
+
+router.post("/forgot-password", async (req, res, next) => {
+  try {
+    const email = String(req.body.email || "").trim().toLowerCase();
+    const user = await User.findOne({ email });
+    if (user && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
+      const token = crypto.randomBytes(32).toString("hex");
+      user.passwordResetTokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      user.passwordResetExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+      await user.save();
+      const origin = (process.env.CLIENT_ORIGIN || "").replace(/\/$/, "");
+      const link = origin + "/#/reset?token=" + encodeURIComponent(token);
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + process.env.RESEND_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: process.env.EMAIL_FROM, to: [user.email], subject: "Reset your Kazi Safi password",
+          html: "<p>We received a request to reset your Kazi Safi password.</p><p><a href=\"" + link + "\">Choose a new password</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>"
+        })
+      });
+      if (!response.ok) {
+        user.passwordResetTokenHash = undefined; user.passwordResetExpiresAt = undefined; await user.save();
+        throw new Error("Password reset email could not be sent. Please try again later.");
+      }
+    }
+    res.json({ success: true, message: "If that email has an account, a password reset link is on its way." });
+  } catch (error) { next(error); }
+});
+
+router.post("/reset-password", async (req, res, next) => {
+  try {
+    const token = String(req.body.token || "");
+    const password = String(req.body.password || "");
+    if (password.length < 10 || password.length > 128) return res.status(400).json({ success: false, message: "Password must be at least 10 characters." });
+    const hash = crypto.createHash("sha256").update(token).digest("hex");
+    const user = await User.findOne({ passwordResetTokenHash: hash, passwordResetExpiresAt: { $gt: new Date() } }).select("+passwordHash +passwordResetTokenHash +passwordResetExpiresAt");
+    if (!user) return res.status(400).json({ success: false, message: "This password reset link is invalid or has expired. Request a new one." });
+    await user.setPassword(password);
+    user.passwordResetTokenHash = undefined;
+    user.passwordResetExpiresAt = undefined;
+    await user.save();
+    res.json({ success: true, message: "Your password has been updated. You can now log in." });
   } catch (error) { next(error); }
 });
 
