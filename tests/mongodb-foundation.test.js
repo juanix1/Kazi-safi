@@ -22,6 +22,7 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/routes/workflows.js",
     "../backend/routes/files.js",
     "../backend/routes/verification.js",
+    "../backend/routes/payments.js",
     "../backend/utils/encryption.js",
     "../backend/scripts/bootstrap-admin.js",
     "../backend/.env.example"
@@ -46,6 +47,7 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/routes/workflows.js",
     "backend/routes/files.js",
     "backend/routes/verification.js",
+    "backend/routes/payments.js",
     "backend/utils/encryption.js",
     "backend/scripts/bootstrap-admin.js"
   ];
@@ -277,4 +279,28 @@ test("Admin fundi verification requires identity approval and profile evidence",
   assert.match(admin, /user\.avatarUrl/);
   assert.match(app, /mongoFundiVerification/);
   assert.match(app, /\/admin\/fundis/);
+});
+
+
+test("Daraja payments verify callbacks, ownership, amount and custody before securing milestones", async () => {
+  const payments = await read("../backend/routes/payments.js");
+  const app = await read("../app.js");
+  const server = await read("../server.js");
+  assert.ok(server.includes('app.use("/api/payments", paymentRoutes)'));
+  assert.match(payments, /requireRole\("client"\)/);
+  assert.match(payments, /querySafaricom/);
+  assert.match(payments, /paidAmount !== Number\(tx\.amount\)/);
+  assert.match(payments, /MPESA_CUSTODY_APPROVED/);
+  assert.match(payments, /MPESA_LIVE_PAYMENTS_ENABLED/);
+  assert.match(app, /\/payments\/mpesa\/initiate/);
+  assert.match(app, /\/payments\/mpesa\/check-status/);
+});
+
+test("MongoDB milestone workflow never marks payment released without a payout", async () => {
+  const projects = await read("../backend/routes/projects.js");
+  const app = await read("../app.js");
+  assert.match(projects, /router\.patch\("\/:projectId\/milestones\/:milestoneId"/);
+  assert.match(projects, /moneyMoved: false/);
+  assert.match(app, /mongoMilestoneAction/);
+  assert.match(app, /does not release funds or initiate a payout/);
 });
