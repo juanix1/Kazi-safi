@@ -670,6 +670,13 @@ VIEWS.jobs = async r => {
 VIEWS.projects = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/projects/mine");
+    const projs = result.projects || [];
+    return page('<h2>' + (me.role === "client" ? t("My projects") : t("My jobs")) + '</h2><div class="actions" style="margin:8px 0 14px">' +
+      (me.role === "client" ? '<a class="btn btn-green btn-sm" href="#/post">Post a job</a>' : '<a class="btn btn-green btn-sm" href="#/jobs">Browse jobs</a>') +
+      '</div>' + (projs.length ? projs.map(p => '<div class="proj"><h3><a href="#/project/' + p.id + '">' + esc(p.title) + '</a></h3><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + '</div><p>' + esc(p.description) + '</p><a class="btn btn-ghost btn-sm" href="#/project/' + p.id + '">Open project</a></div>').join("") : '<p class="empty">No projects yet. Post your first job or send a quote on the Job board.</p>'));
+  }
   const projs = await db(sb.from("projects").select("*").or(`client_id.eq.${me.id},fundi_id.eq.${me.id}`).order("created_at", { ascending: false }));
   const ids = projs.map(p => p.id);
   const ms = ids.length ? await db(sb.from("milestones").select("*").in("project_id", ids).order("idx")) : [];
