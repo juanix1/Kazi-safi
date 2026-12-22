@@ -353,7 +353,7 @@ router.patch("/admin/field-inspections/:inspectionId/review", requireRole("admin
     if (!["approved", "rejected"].includes(status)) return res.status(400).json({ success: false, message: "Inspection status must be approved or rejected." });
     const inspection = await FieldInspection.findOneAndUpdate(
       { _id: req.params.inspectionId, status: "pending" },
-      { $set: { status, reviewedBy: req.user._id, reviewedAt: new Date() } },
+      { $set: { status, reviewedBy: req.user._id, reviewedAt: new Date(), reviewNote: String(req.body.reviewNote || "").trim().slice(0, 2000) } },
       { new: true, runValidators: true }
     );
     if (!inspection) return res.status(404).json({ success: false, message: "Pending inspection not found." });
