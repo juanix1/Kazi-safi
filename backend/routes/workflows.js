@@ -298,15 +298,22 @@ router.post("/field-agent/assignments/:assignmentId/inspections", requireRole("f
     const progress = Number(req.body.progress);
     const recommendation = String(req.body.recommendation || "");
     const findings = String(req.body.findings || "").trim();
+    const checklist = req.body.checklist && typeof req.body.checklist === "object" ? req.body.checklist : {};
+    const requiredChecks = ["identityMatched", "scopeMatches", "materialsMatch", "workmanshipChecked", "siteSafetyChecked"];
+    const evidence = Array.isArray(req.body.evidence) ? req.body.evidence.filter(v => typeof v === "string").slice(0, 8) : [];
     if (!Number.isInteger(progress) || progress < 0 || progress > 100 ||
-        !["approve", "follow_up", "reject"].includes(recommendation) || findings.length > 5000) {
-      return res.status(400).json({ success: false, message: "Provide progress from 0–100, a valid recommendation and findings up to 5,000 characters." });
+        !["approve", "follow_up", "reject"].includes(recommendation) || findings.length < 10 || findings.length > 5000 ||
+        !requiredChecks.every(key => checklist[key] === true) || evidence.length < 1) {
+      return res.status(400).json({ success: false, message: "Complete all five inspection checks, add at least one photo, and provide valid progress, recommendation and findings." });
+    }
+    const files = mongoose.connection.db.collection("fs.files");
+    for (const key of evidence) {
+      const file = await files.findOne({ "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "field-inspections" });
+      if (!file) return res.status(400).json({ success: false, message: "Inspection evidence must be uploaded by this field agent." });
     }
     const inspection = await FieldInspection.create({
       project: assignment.project, assignment: assignment._id, agent: req.user._id,
-      progress, recommendation, findings,
-      checklist: req.body.checklist && typeof req.body.checklist === "object" ? req.body.checklist : {},
-      evidence: Array.isArray(req.body.evidence) ? req.body.evidence.filter(v => typeof v === "string").slice(0, 10) : []
+      progress, recommendation, findings, checklist, evidence
     });
     await Notification.create({ user: assignment.assignedBy, type: "field_inspection_submitted", title: "A field inspection was submitted", body: findings.slice(0, 180), link: "/admin" });
     res.status(201).json({ success: true, inspection });
