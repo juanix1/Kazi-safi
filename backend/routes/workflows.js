@@ -2,7 +2,7 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
-  Project, ProjectStage, StageActivity, ProjectActivity,
+  Project, ProjectStage, StageActivity, StagePhoto, ProjectActivity,
   Dispute, Review, Notification, SafetyReport,
   FieldAgent, FieldAgentAssignment, FieldInspection
 } from "../models/Marketplace.js";
