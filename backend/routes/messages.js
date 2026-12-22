@@ -14,6 +14,26 @@ async function accessibleProject(projectId, user) {
   return [project.client?.toString(), project.fundi?.toString()].includes(id) || user.role === "admin" ? project : null;
 }
 
+router.get("/inbox", async (req, res, next) => {
+  try {
+    const rows = await Message.find({ $or: [{ sender: req.user._id }, { recipient: req.user._id }] })
+      .populate("sender", "fullName").populate("recipient", "fullName")
+      .populate("project", "title").sort({ createdAt: -1 }).limit(500);
+    const threads = new Map();
+    for (const message of rows) {
+      const other = message.sender?._id.toString() === req.user._id.toString() ? message.recipient : message.sender;
+      const key = message.project?._id?.toString();
+      if (!key || !other) continue;
+      if (!threads.has(key)) threads.set(key, {
+        projectId: key, projectTitle: message.project.title,
+        otherUserId: other._id.toString(), otherUserName: other.fullName,
+        body: message.body, createdAt: message.createdAt
+      });
+    }
+    res.json({ success: true, threads: [...threads.values()] });
+  } catch (error) { next(error); }
+});
+
 router.get("/:projectId", async (req, res, next) => {
   try {
     const project = await accessibleProject(req.params.projectId, req.user);
