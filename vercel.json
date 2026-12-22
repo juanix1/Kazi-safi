@@ -1,8 +1,11 @@
 {
   "framework": null,
-  "buildCommand": "mkdir -p public && cp index.html app.js config.js public/",
+  "buildCommand": "mkdir -p public && cp index.html app.js api.js config.js public/",
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
