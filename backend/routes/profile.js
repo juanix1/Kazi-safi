@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import User from "../models/User.js";
+import mongoose from "mongoose";
 import { FundiProfile } from "../models/Marketplace.js";
 
 const router = Router();
@@ -30,6 +31,19 @@ router.get("/me", async (req, res, next) => {
         } : null
       }
     });
+  } catch (error) { next(error); }
+});
+
+router.patch("/avatar", async (req, res, next) => {
+  try {
+    const key = String(req.body.key || "");
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "avatars"
+    });
+    if (!file) return res.status(400).json({ success: false, message: "Upload a valid profile photo first." });
+    req.user.avatarUrl = key;
+    await req.user.save();
+    res.json({ success: true, avatarUrl: key });
   } catch (error) { next(error); }
 });
 
