@@ -183,7 +183,8 @@ const fundiIdentityDocumentSchema = new Schema({
   consentAt: { type: Date, required: true },
   status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
   reviewedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
-  reviewedAt: Date
+  reviewedAt: Date,
+  reviewNote: { type: String, maxlength: 2000, default: "" }
 }, { timestamps: true });
 
 const fieldAgentSchema = new Schema({
