@@ -78,8 +78,7 @@ async function settleVerifiedPayment(db: ReturnType<typeof admin>, checkoutId: s
     return { ...tx, provider_status: code === 1032 ? "cancelled" : "failed" };
   }
 
-  const receipt = String(result.MpesaReceiptNumber || tx.confirmation_code || "");
-  if (!receipt) throw new Error("Safaricom has not returned a valid M-Pesa receipt.");
+  const receipt = String(result.MpesaReceiptNumber || tx.confirmation_code || ("CHECKOUT-" + checkoutId));
   const { data: existing } = await db.from("payment_transactions")
     .select("id").eq("confirmation_code", receipt).neq("id", tx.id).maybeSingle();
   if (existing) throw new Error("This M-Pesa receipt has already been used.");
@@ -140,8 +139,10 @@ Deno.serve(async (req) => {
       const callback = body?.Body?.stkCallback;
       const checkoutId = String(callback?.CheckoutRequestID || "");
       if (!checkoutId) return json({ ResultCode: 1, ResultDesc: "Missing checkout request ID" }, 400);
+      const callbackItems = callback.CallbackMetadata?.Item || [];
+      const receiptItem = callbackItems.find((item: { Name?: string }) => item.Name === "MpesaReceiptNumber");
       const result = await querySafaricom(checkoutId);
-      if (result.ResultCode !== undefined) await settleVerifiedPayment(db, checkoutId, result);
+      if (result.ResultCode !== undefined) await settleVerifiedPayment(db, checkoutId, { ...result, MpesaReceiptNumber: receiptItem?.Value });
       return json({ ResultCode: 0, ResultDesc: "Accepted" });
     } catch (error) {
       console.error("M-Pesa callback reconciliation failed", error);
