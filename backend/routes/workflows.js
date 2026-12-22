@@ -46,7 +46,14 @@ router.get("/projects/:projectId/stages", async (req, res, next) => {
     const project = await participantProject(req.params.projectId, req.user);
     if (!project) return res.status(404).json({ success: false, message: "Project not found." });
     const stages = await ProjectStage.find({ project: project._id }).sort({ sequence: 1 });
-    res.json({ success: true, stages });
+    const photos = stages.length ? await StagePhoto.find({ stage: { $in: stages.map(stage => stage._id) } }).sort({ createdAt: 1 }) : [];
+    const byStage = new Map();
+    for (const photo of photos) {
+      const key = photo.stage.toString();
+      if (!byStage.has(key)) byStage.set(key, []);
+      byStage.get(key).push({ key: photo.url, caption: photo.caption || "", uploadedAt: photo.createdAt });
+    }
+    res.json({ success: true, stages: stages.map(stage => ({ ...stage.toObject(), photos: byStage.get(stage._id.toString()) || [] })) });
   } catch (error) { next(error); }
 });
 
@@ -70,6 +77,24 @@ router.post("/projects/:projectId/stages", requireRole("fundi"), async (req, res
     await Notification.create({ user: project.client, type: "stage_proposed", title: "A work stage needs your approval", body: title, link: "/project/" + project._id });
     await logProject(project, req.user, "stage_proposed", { stageId: stage._id.toString(), title });
     res.status(201).json({ success: true, stage });
+  } catch (error) { next(error); }
+});
+
+router.post("/projects/:projectId/stages/:stageId/photos", requireRole("fundi"), async (req, res, next) => {
+  try {
+    if (![req.params.projectId, req.params.stageId].every(validId)) return res.status(400).json({ success: false, message: "Invalid project or stage ID." });
+    const [project, stage] = await Promise.all([
+      Project.findOne({ _id: req.params.projectId, fundi: req.user._id }),
+      ProjectStage.findOne({ _id: req.params.stageId, project: req.params.projectId, status: "in_progress" })
+    ]);
+    if (!project || !stage) return res.status(404).json({ success: false, message: "Active project stage not found." });
+    const key = String(req.body.key || "");
+    const file = await mongoose.connection.db.collection("fs.files").findOne({
+      "metadata.key": key, "metadata.ownerId": req.user._id.toString(), "metadata.bucket": "progress"
+    });
+    if (!file) return res.status(400).json({ success: false, message: "Upload a valid stage progress photo first." });
+    const photo = await StagePhoto.create({ project: project._id, stage: stage._id, uploadedBy: req.user._id, url: key, caption: String(req.body.caption || "").slice(0, 300) });
+    res.status(201).json({ success: true, photo: { key: photo.url, caption: photo.caption } });
   } catch (error) { next(error); }
 });
 
