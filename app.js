@@ -82,6 +82,13 @@ const niceErr = e => (e && (e.message || e.error_description)) || String(e);
 
 async function loadMe() {
   if (!session) { me = null; myFundi = null; myAgent = null; return; }
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/profile/me");
+    const p = result.profile || {};
+    me = { ...p, id: p.id, full_name: p.fullName, avatar_path: p.avatarUrl, mpesa_number: p.mpesaPhone };
+    myFundi = p.fundi ? { ...p.fundi, specialities: p.fundi.skills || [], years_experience: p.fundi.experienceYears || 0, status: p.fundi.verificationStatus } : null;
+    myAgent = null; return;
+  }
   const p = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
   me = p.data || null; myFundi = null; myAgent = null;
   if (me && me.role === "fundi") { const f = await sb.from("fundi_profiles").select("*").eq("id", me.id).maybeSingle(); myFundi = f.data || null; }
@@ -138,7 +145,12 @@ async function render(opts) {
   keepScroll = !!(opts && opts.keep);
   stopLive(); afterRender = null;
   const r = route();
-  if (r.name === "logout") { if (sb) await sb.auth.signOut(); location.hash = "#/"; return; }
+  if (r.name === "logout") {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/logout", {});
+    else if (sb) await sb.auth.signOut();
+    session = null; me = null; myFundi = null; myAgent = null;
+    location.hash = "#/"; return;
+  }
   if (session && me && ["client", "fundi"].includes(me.role) && !me.avatar_path && r.name !== "profile") {
     location.hash = "#/profile";
     return;
@@ -1368,8 +1380,14 @@ const FORMS = {
   },
   async login(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
-    if (error) throw error;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const result = await window.KS_API.post("/auth/login", { email: String(d.get("email")).trim(), password: String(d.get("password")) });
+      session = { user: { id: result.user.id, email: result.user.email } };
+      await loadMe(); render({ keep: true });
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
+      if (error) throw error;
+    }
     const next = f.dataset.next;
     setTimeout(() => { location.hash = next && next.startsWith("/") ? "#" + next : "#/"; }, 0);
   },
@@ -1412,16 +1430,26 @@ const FORMS = {
     const d = new FormData(f), role = d.get("role") === "fundi" ? "fundi" : "client";
     const phone = normPhone(d.get("phone"));
     if (!validPhone(phone)) throw new Error("Enter a valid Kenyan phone number, e.g. 0712 345 678.");
-    let mpesa = normPhone(d.get("mpesa") || d.get("phone"));
+    const mpesa = normPhone(d.get("mpesa") || d.get("phone"));
     if (!validPhone(mpesa)) throw new Error("Enter a valid M-Pesa number.");
     const specs = d.getAll("spec");
     if (role === "fundi" && !specs.length) throw new Error("Pick at least one thing you make.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const result = await window.KS_API.post("/auth/register", {
+        fullName: String(d.get("full_name")).trim(), email: String(d.get("email")).trim(),
+        password: String(d.get("password")), role, phone, area: String(d.get("area")).trim(),
+        mpesaPhone: mpesa, specialities: specs,
+        yearsExperience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim()
+      });
+      session = { user: { id: result.user.id, email: result.user.email } };
+      await loadMe(); toast("Welcome to Kazi Safi! Your account is ready."); location.hash = "#/profile"; return;
+    }
     const meta = { role, full_name: String(d.get("full_name")).trim(), area: String(d.get("area")).trim(), phone, mpesa_number: mpesa };
     if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
     const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta, emailRedirectTo: window.location.origin + "/" } });
     if (error) throw error;
     if (data.session) { setTimeout(() => { location.hash = "#/profile"; }, 0); toast("Welcome to Kazi Safi! Add your required profile photograph to continue."); }
-    else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
+    else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class='btn btn-green' href='#/login'>Log in</a>";
   },
   async post(f) {
     if (!me || me.role !== "client") throw new Error("Only client accounts can post a project.");
@@ -1498,10 +1526,25 @@ const FORMS = {
   },
   async profile(f) {
     const d = new FormData(f);
-    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
-    await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const fundi = me.role === "fundi" ? {
+        bio: String(d.get("bio") || "").trim(), skills: d.getAll("spec"),
+        serviceAreas: [String(d.get("area") || "").trim()].filter(Boolean),
+        experienceYears: Math.max(0, parseInt(d.get("years"), 10) || 0)
+      } : undefined;
+      if (fundi && !fundi.skills.length) throw new Error("Pick at least one thing you make.");
+      const mpesaPhone = me.role === "fundi" ? normPhone(d.get("mpesa") || "") : undefined;
+      if (mpesaPhone && !validPhone(mpesaPhone)) throw new Error("Enter a valid M-Pesa number.");
+      await window.KS_API.put("/profile/me", {
+        fullName: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim(),
+        phone, ...(mpesaPhone !== undefined ? { mpesaPhone } : {}), ...(fundi ? { fundi } : {})
+      });
+      await loadMe(); toast("Saved."); refresh(); return;
+    }
+    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
+    await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const upd = { phone: phone || null };
     if (me.role === "fundi") { const mp = String(d.get("mpesa") || "").trim() ? normPhone(d.get("mpesa")) : ""; if (mp && !validPhone(mp)) throw new Error("Enter a valid M-Pesa number."); upd.mpesa_number = mp || null; }
     await db(sb.from("user_private").update(upd).eq("id", me.id));
@@ -1600,7 +1643,19 @@ async function init() {
   // request must never leave the visitor staring at the initial Loading screen.
   render();
 
-  if (configured() && window.supabase) {
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    try {
+      const current = await Promise.race([
+        window.KS_API.get("/auth/me"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Authentication is taking too long. Public browsing is still available.")), 7000))
+      ]);
+      session = { user: { id: current.user.id, email: current.user.email } };
+      await loadMe();
+    } catch (e) {
+      if (e.status !== 401) console.error("Kazi Safi MongoDB startup:", e);
+      session = null; me = null; myFundi = null; myAgent = null;
+    }
+  } else if (configured() && window.supabase) {
     try {
       sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
       sb.auth.onAuthStateChange((ev, s2) => {
