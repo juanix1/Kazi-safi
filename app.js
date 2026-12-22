@@ -1500,6 +1500,18 @@ const FORMS = {
   },
   async post(f) {
     if (!me || me.role !== "client") throw new Error("Only client accounts can post a project.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const d = new FormData(f), details = String(d.get("details") || "").trim();
+      const description = details.length >= 20 ? details : (details + " Project specifications to be confirmed with the selected fundi.").slice(0, 5000);
+      const result = await window.KS_API.post("/projects", {
+        title: String(d.get("title")).trim(), category: String(d.get("category") || "").trim(),
+        location: String(d.get("area") || "").trim(), budget: Number(d.get("budget")),
+        deadline: d.get("deadline") || null, description,
+        trackingLevel: d.get("tracking_level") || "standard"
+      });
+      toast("Project posted. Fundis can now send quotes.");
+      location.hash = "#/project/" + result.project.id; return;
+    }
     if (!me.avatar_path) throw new Error("Please upload your client profile photograph in My Profile before posting a project.");
     const d = new FormData(f);
     const id = await rpc("fn_create_project", {
