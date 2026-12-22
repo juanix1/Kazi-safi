@@ -5,7 +5,11 @@ import { Readable } from "node:stream";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
-router.use(requireAuth);
+async function optionalAuth(req, res, next) {
+  const token = req.cookies?.kazi_session || (req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : null);
+  if (!token) return next();
+  return requireAuth(req, res, next);
+}
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 12 * 1024 * 1024, files: 1 },
@@ -17,7 +21,7 @@ const upload = multer({
 const PUBLIC_BUCKETS = new Set(["avatars", "portfolio", "project-photos", "progress", "field-inspections"]);
 const PRIVATE_BUCKETS = new Set(["identity-documents"]);
 
-router.post("/", upload.single("file"), async (req, res, next) => {
+router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ success: false, message: "Choose a file to upload." });
     const bucketName = String(req.body.bucket || "");
@@ -47,7 +51,7 @@ router.post("/", upload.single("file"), async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.get("/", async (req, res, next) => {
+router.get("/", optionalAuth, async (req, res, next) => {
   try {
     const key = String(req.query.key || "");
     if (!key || key.length > 500) return res.status(400).json({ success: false, message: "A valid file key is required." });
@@ -67,7 +71,7 @@ router.get("/", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.delete("/", async (req, res, next) => {
+router.delete("/", requireAuth, async (req, res, next) => {
   try {
     const key = String(req.query.key || "");
     const file = await mongoose.connection.db.collection("fs.files").findOne({ "metadata.key": key, "metadata.ownerId": req.user._id.toString() });
