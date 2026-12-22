@@ -1635,6 +1635,15 @@ const FORMS = {
         deadline: d.get("deadline") || null, description,
         trackingLevel: d.get("tracking_level") || "standard"
       });
+      const photos = d.getAll("project_photos").filter(file => file && file.size);
+      if (photos.length > 6) throw new Error("Choose no more than 6 project photos.");
+      for (let i = 0; i < photos.length; i++) {
+        if (!photos[i].type.startsWith("image/")) throw new Error("Project attachments must be images.");
+        const blob = await compress(photos[i], 1600, 0.82);
+        const key = me.id + "/projects/" + result.project.id + "/" + Date.now() + "-" + i + ".jpg";
+        await upload("project-photos", key, blob);
+        await window.KS_API.post("/projects/" + result.project.id + "/photos", { key });
+      }
       toast("Project posted. Fundis can now send quotes.");
       location.hash = "#/project/" + result.project.id; return;
     }
@@ -1779,6 +1788,10 @@ const CHANGES = {
     const blob = await compress(file);
     const path = el.dataset.pid + "/" + el.dataset.ms + "-" + Date.now() + ".jpg";
     await upload("progress", path, blob);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + el.dataset.pid + "/milestones/" + el.dataset.ms + "/photos", { key: path, caption: "" });
+      toast("Progress photo uploaded."); refresh(); return;
+    }
     await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
     toast("Photo added."); refresh();
   },
