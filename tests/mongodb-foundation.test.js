@@ -155,5 +155,5 @@ test("MongoDB project dashboard endpoint is mounted and role-scoped", async () =
   const projects = await read("../backend/routes/projects.js");
   assert.match(projects, /router\.get\("\/mine"/);
   assert.match(projects, /req\.user\.role === "client"/);
-  assert.match(projects, /req\.user\.role === "fundi"/);
+  assert.match(projects, /\{ fundi: req\.user\._id \}/);
 });
