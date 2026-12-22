@@ -1674,6 +1674,10 @@ const CHANGES = {
     const blob = await compress(file, 900, 0.82);
     const path = me.id + "/profile-" + Date.now() + ".jpg";
     await upload("avatars", path, blob);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.patch("/profile/avatar", { key: path });
+      me.avatar_path = path; toast("Profile photograph saved."); refresh(); return;
+    }
     const oldPath = me.avatar_path;
     await db(sb.from("profiles").update({ avatar_path: path }).eq("id", me.id));
     me.avatar_path = path;
