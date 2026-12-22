@@ -83,6 +83,9 @@ router.post("/login", async (req, res, next) => {
 
 router.post("/forgot-password", async (req, res, next) => {
   try {
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+      return res.status(503).json({ success: false, message: "Password recovery email is not configured yet. Please contact support." });
+    }
     const email = String(req.body.email || "").trim().toLowerCase();
     const user = await User.findOne({ email });
     if (user && process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
