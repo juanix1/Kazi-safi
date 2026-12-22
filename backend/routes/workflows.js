@@ -1,8 +1,10 @@
 import { Router } from "express";
 import mongoose from "mongoose";
+import crypto from "node:crypto";
+import bcrypt from "bcryptjs";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
-  Project, ProjectStage, StageActivity, StagePhoto, ProjectActivity,
+  Project, ProjectStage, StageActivity, StagePhoto, ProjectActivity, VisitPass, VisitCheckin,
   Dispute, Review, Notification, SafetyReport,
   FieldAgent, FieldAgentAssignment, FieldInspection
 } from "../models/Marketplace.js";
@@ -27,6 +29,68 @@ async function logProject(project, actor, action, details = {}) {
 }
 
 // Project timeline and staged work
+router.post("/projects/:projectId/visit-passes", requireRole("client"), async (req, res, next) => {
+  try {
+    if (!validId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findOne({ _id: req.params.projectId, client: req.user._id }).select("client fundi title");
+    if (!project || !project.fundi) return res.status(409).json({ success: false, message: "A visit pass can be issued after a fundi is assigned to the project." });
+    const token = crypto.randomBytes(24).toString("hex");
+    const pin = String(crypto.randomInt(100000, 1000000));
+    const now = new Date();
+    const pass = await VisitPass.create({
+      project: project._id, client: req.user._id, fundi: project.fundi,
+      qrTokenHash: crypto.createHash("sha256").update(token).digest("hex"),
+      pinHash: await bcrypt.hash(pin, 10),
+      status: "issued", expiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      pinExpiresAt: new Date(now.getTime() + 24 * 60 * 60 * 1000)
+    });
+    res.status(201).json({ success: true, visitPass: { id: pass._id.toString(), token, pin, expiresAt: pass.expiresAt } });
+  } catch (error) { next(error); }
+});
+
+router.get("/projects/:projectId/visit-passes", async (req, res, next) => {
+  try {
+    if (!validId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
+    const project = await Project.findById(req.params.projectId).select("client fundi");
+    if (!project || ![project.client?.toString(), project.fundi?.toString()].includes(req.user._id.toString()) && req.user.role !== "admin") {
+      return res.status(404).json({ success: false, message: "Project not found." });
+    }
+    const passes = await VisitPass.find({ project: project._id }).sort({ createdAt: -1 }).limit(20);
+    res.json({ success: true, visitPasses: passes.map(pass => ({
+      id: pass._id.toString(), status: pass.status, expiresAt: pass.expiresAt,
+      verifiedAt: pass.verifiedAt || null, attempts: pass.attempts
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.post("/visit-passes/check-in", requireRole("fundi"), async (req, res, next) => {
+  try {
+    const token = String(req.body.token || "").trim();
+    const pin = String(req.body.pin || "").trim();
+    if (token.length < 24 || !/^\d{6}$/.test(pin)) return res.status(400).json({ success: false, message: "Enter a valid visit code and six-digit PIN." });
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const pass = await VisitPass.findOne({ qrTokenHash: tokenHash }).select("+qrTokenHash +pinHash");
+    if (!pass || pass.fundi.toString() !== req.user._id.toString()) return res.status(404).json({ success: false, message: "Visit pass not found or not assigned to this fundi." });
+    if (pass.status !== "issued" || pass.expiresAt <= new Date() || (pass.pinExpiresAt && pass.pinExpiresAt <= new Date())) {
+      if (pass.status === "issued" && pass.expiresAt <= new Date()) { pass.status = "expired"; await pass.save(); }
+      return res.status(409).json({ success: false, message: "Visit pass is expired or no longer valid." });
+    }
+    if (pass.attempts >= 5) { pass.status = "locked"; await pass.save(); return res.status(423).json({ success: false, message: "Visit pass is locked. Ask the client to issue a new one." }); }
+    const validPin = await bcrypt.compare(pin, pass.pinHash || "");
+    if (!validPin) {
+      pass.attempts += 1;
+      if (pass.attempts >= 5) pass.status = "locked";
+      await pass.save();
+      return res.status(401).json({ success: false, message: "PIN did not match. Remaining attempts: " + Math.max(0, 5 - pass.attempts) });
+    }
+    pass.status = "verified"; pass.qrScannedAt = new Date(); pass.verifiedAt = new Date();
+    await pass.save();
+    const checkin = await VisitCheckin.create({ project: pass.project, client: pass.client, fundi: pass.fundi, visitPass: pass._id, checkedInAt: new Date() });
+    await Notification.create({ user: pass.client, type: "visit_pass_verified", title: "Fundi checked in", body: "Your assigned fundi has verified the project visit pass.", link: "/projects" });
+    res.json({ success: true, status: pass.status, checkedInAt: checkin.checkedInAt });
+  } catch (error) { next(error); }
+});
+
 router.get("/projects/:projectId/activity", async (req, res, next) => {
   try {
     const project = await participantProject(req.params.projectId, req.user);
