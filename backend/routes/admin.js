@@ -2,10 +2,40 @@ import { Router } from "express";
 import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import User from "../models/User.js";
-import { FundiProfile, Project, PaymentTransaction, FieldAgent } from "../models/Marketplace.js";
+import { FundiProfile, Project, PaymentTransaction, FieldAgent, FundiIdentityDocument } from "../models/Marketplace.js";
 
 const router = Router();
 router.use(requireAuth, requireRole("admin"));
+
+router.get("/identity-documents", async (req, res, next) => {
+  try {
+    const rows = await FundiIdentityDocument.find({ status: "pending" })
+      .select("+frontObjectKey +backObjectKey")
+      .populate("fundi", "fullName email")
+      .sort({ createdAt: 1 }).limit(100);
+    res.json({ success: true, documents: rows.map(row => ({
+      id: row._id.toString(), fundiId: row.fundi?._id?.toString(),
+      fundiName: row.fundi?.fullName || "Fundi", fundiEmail: row.fundi?.email || "",
+      legalName: row.legalName, status: row.status, submittedAt: row.createdAt,
+      frontKey: row.frontObjectKey, backKey: row.backObjectKey
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.patch("/identity-documents/:documentId", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.documentId)) return res.status(400).json({ success: false, message: "Invalid identity document ID." });
+    const status = String(req.body.status || "");
+    if (!["approved", "rejected"].includes(status)) return res.status(400).json({ success: false, message: "Choose approved or rejected." });
+    const reviewNote = String(req.body.reviewNote || "").trim().slice(0, 2000);
+    if (status === "rejected" && reviewNote.length < 5) return res.status(400).json({ success: false, message: "Explain what needs correction." });
+    const document = await FundiIdentityDocument.findByIdAndUpdate(req.params.documentId, {
+      $set: { status, reviewNote, reviewedBy: req.user._id, reviewedAt: new Date() }
+    }, { new: true, runValidators: true });
+    if (!document) return res.status(404).json({ success: false, message: "Identity document record not found." });
+    res.json({ success: true, status: document.status, reviewNote: document.reviewNote });
+  } catch (error) { next(error); }
+});
 
 router.get("/overview", async (req, res, next) => {
   try {
