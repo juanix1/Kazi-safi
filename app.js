@@ -750,18 +750,38 @@ VIEWS.project = async r => {
   if (!me) return noProfile();
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
     if (!/^[a-f0-9]{24}$/i.test(r.id)) return VIEWS.notfound();
-    const result = await window.KS_API.get("/projects/" + r.id);
+    const [result, stageResult, disputeResult, activityResult] = await Promise.all([
+      window.KS_API.get("/projects/" + r.id),
+      window.KS_API.get("/projects/" + r.id + "/stages"),
+      window.KS_API.get("/projects/" + r.id + "/disputes"),
+      window.KS_API.get("/projects/" + r.id + "/activity")
+    ]);
     const p = result.project, quotes = result.quotes || [], milestones = result.milestones || [];
+    const stages = stageResult.stages || [], disputes = disputeResult.disputes || [], activity = activityResult.activity || [];
     if (!p) return page('<p class="empty">Project not found.</p>');
     const isClient = p.client && p.client.id === me.id;
+    const isFundi = p.fundi && p.fundi.id === me.id;
     const quoteCards = isClient && p.status === "open" ? quotes.map(q =>
       '<div class="proj"><h3>' + esc(q.fundi || "Fundi") + ' · ' + ksh(q.amount) + '</h3><p>' + esc(q.message || "") + '</p><button class="btn btn-green btn-sm" data-act="acceptMongoQuote" data-pid="' + p.id + '" data-qid="' + q.id + '">Accept quote</button></div>'
     ).join("") : "";
     const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%</div></div>').join("");
-    return page('<a class="meta" href="#/projects">&larr; My projects</a><div class="panel" style="margin-top:10px"><h2>' + esc(p.title) + '</h2><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + '</div><p style="margin-top:8px">' + esc(p.description) + '</p><p class="meta">Client: ' + esc(p.client?.fullName || "Client") + (p.fundi ? ' · Fundi: ' + esc(p.fundi.fullName) : "") + '</p></div>' +
+    const stageCards = stages.map(st => '<div class="proj"><b>' + esc(st.title) + '</b><div class="meta">Stage ' + (st.sequence + 1) + ' · ' + esc(st.status) + '</div><p>' + esc(st.description || "") + '</p><div class="actions">' +
+      (isClient && st.status === "proposed" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="approve">Approve stage</button><button class="btn btn-red btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="reject">Request changes</button>' : '') +
+      (isFundi && st.status === "approved" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="start">Start stage</button>' : '') +
+      (isFundi && st.status === "in_progress" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="complete">Mark complete</button>' : '') +
+      '</div></div>').join("");
+    const disputeCards = disputes.map(d => '<div class="disp"><b>Project dispute</b> <span class="badge">' + esc(d.status) + '</span><p>' + esc(d.reason) + '</p></div>').join("");
+    const timeline = activity.map(a => '<div class="mrow"><b>' + esc(a.action.replace(/_/g, " ")) + '</b><div class="meta">' + esc(a.actor?.fullName || "System") + ' · ' + fmtT(a.createdAt) + '</div></div>').join("");
+    const chat = p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a></div>' : "";
+    const propose = isFundi && ["hired", "in_progress"].includes(p.status) ? '<div class="panel"><h3>Propose a work stage</h3><form data-form="stageAdd" data-pid="' + p.id + '"><label>Stage title</label><input name="title" required minlength="2" maxlength="100"><label>Details</label><textarea name="description" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit stage for approval</button></form></div>' : "";
+    const disputeForm = (isClient || isFundi) && !disputes.some(d => d.status === "open") ? '<div class="panel"><h3>Raise a dispute</h3><form data-form="dispute" data-pid="' + p.id + '"><label>Explain the issue</label><textarea name="reason" required minlength="10" maxlength="3000"></textarea><button class="btn btn-red btn-sm" type="submit">Submit dispute</button></form><p class="note">A dispute records the issue for review. It does not move or refund money.</p></div>' : "";
+    const reviewForm = isClient && p.status === "completed" ? '<div class="panel"><h3>Review your fundi</h3><form data-form="review" data-pid="' + p.id + '"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>Review</label><textarea name="body" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit review</button></form></div>' : "";
+    return page('<a class="meta" href="#/projects">&larr; My projects</a><div class="panel" style="margin-top:10px"><h2>' + esc(p.title) + '</h2><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + (p.deadline ? ' · Needed by ' + fmtD(p.deadline) : '') + '</div><p style="margin-top:8px">' + esc(p.description) + '</p><p class="meta">Client: ' + esc(p.client?.fullName || "Client") + (p.fundi ? ' · Fundi: ' + esc(p.fundi.fullName) : "") + '</p></div>' +
       (quoteCards ? '<h3 style="margin:18px 0 8px">Quotes</h3>' + quoteCards : '') +
       (msCards ? '<h3 style="margin:18px 0 8px">Milestones</h3>' + msCards : '<p class="note">Milestones appear after a quote is accepted. Payments are not enabled yet.</p>') +
-      (p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a></div>' : ''));
+      (stages.length ? '<h3 style="margin:18px 0 8px">Work stages</h3>' + stageCards : '') + propose +
+      (disputeCards ? '<h3 style="margin:18px 0 8px">Disputes</h3>' + disputeCards : '') + disputeForm + reviewForm + chat +
+      '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3>' + (timeline || '<p class="meta">No activity recorded yet.</p>') + '</section>');
   }
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
