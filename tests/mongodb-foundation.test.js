@@ -345,3 +345,15 @@ test("Cookie-authenticated MongoDB mutations require a same-origin CSRF double-s
   assert.match(client, /X-CSRF-Token/);
   assert.match(client, /kazi_csrf/);
 });
+
+
+test("MongoDB progress and field-inspection evidence is private to project participants", async () => {
+  const files = await read("../backend/routes/files.js");
+  const app = await read("../app.js");
+  assert.match(files, /PRIVATE_BUCKETS = new Set\(\["identity-documents", "progress", "field-inspections"\]\)/);
+  assert.match(files, /metadata\.projectId/);
+  assert.match(files, /projectParticipant/);
+  assert.match(files, /metadata\.assignmentId/);
+  assert.match(app, /assignmentId: f\.dataset\.assignment/);
+  assert.match(app, /projectId: el\.dataset\.pid/);
+});
