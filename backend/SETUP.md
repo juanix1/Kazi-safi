@@ -42,7 +42,7 @@ The API refuses to start when the MongoDB URI or strong JWT secret is missing.
 - `GET /api/messages/:projectId`, `POST /api/messages/:projectId`
 - Admin-only: `GET /api/admin/overview`, `GET /api/admin/users`, `PATCH /api/admin/users/:userId/status`, `PATCH /api/admin/fundis/:userId/verification`, `GET /api/admin/projects`
 
-Public registration permits only client and fundi roles. Fundi profiles begin in pending verification. Admin and field-agent privileges cannot be self-assigned. Messaging is limited to the client and assigned fundi for a project (or an administrator).
+Public registration permits only client and fundi roles. Fundi profiles begin in pending verification. Admin and field-agent privileges cannot be self-assigned. The initial administrator is created with the guarded one-time `npm run bootstrap:admin` script after setting `ADMIN_EMAIL`, `ADMIN_FULL_NAME`, `ADMIN_PASSWORD`, and (in production) `ALLOW_ADMIN_BOOTSTRAP=true`; remove the bootstrap flag and credentials immediately after success. Messaging is limited to the client and assigned fundi for a project (or an administrator).
 
 ## Data migration
 
