@@ -1122,7 +1122,7 @@ VIEWS.admin = async () => {
       (disputes.length ? disputes.map(d => '<div class="proj"><b>' + esc(d.projectTitle) + ' · ' + esc(d.raisedBy) + '</b><div class="meta">' + esc(d.status) + ' · ' + fmtT(d.createdAt) + '</div><p>' + esc(d.reason) + '</p><div class="actions"><button class="btn btn-ghost btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="release">Record decision: release</button><button class="btn btn-red btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="refund">Record decision: refund</button></div></div>').join("") : '<p class="empty">No open disputes.</p>') +
       '<h3 style="margin:18px 0 8px">Safety reports</h3>' +
       (safetyReports.length ? safetyReports.map(r => '<div class="proj"><b>' + esc(r.category) + ' · ' + esc(r.reporter?.fullName || "User") + '</b><div class="meta">' + esc(r.status) + ' · ' + fmtT(r.createdAt) + '</div><p>' + esc(r.description) + '</p><form data-form="updateSafetyReport" data-id="' + r._id + '"><select name="status"><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select><textarea name="resolution" placeholder="Admin notes / resolution" required minlength="5"></textarea><button class="btn btn-green btn-sm" type="submit">Save safety report</button></form></div>').join("") : '<p class="empty">No safety reports.</p>') +
-      '<h3 style="margin:18px 0 8px">Recent accounts</h3>' + users.map(u => '<div class="thread"><div><b>' + esc(u.fullName) + '</b><div class="meta">' + esc(u.email) + ' · ' + esc(u.role) + ' · ' + esc(u.status) + '</div></div></div>').join(""));
+      '<h3 style="margin:18px 0 8px">Recent accounts</h3>' + users.map(u => '<div class="thread"><div><b>' + esc(u.fullName) + '</b><div class="meta">' + esc(u.email) + ' · ' + esc(u.role) + ' · ' + esc(u.status) + '</div></div><button class="btn btn-ghost btn-sm" data-act="mongoAccountStatus" data-id="' + u.id + '" data-status="' + (u.status === "active" ? "suspended" : "active") + '">' + (u.status === "active" ? "Suspend" : "Activate") + '</button></div>').join(""));
 
   }
   const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
@@ -1360,6 +1360,11 @@ const ACTS = {
       '<label>Reason</label><select name="category" required><option value="identity_concern">Identity or impersonation concern</option><option value="unsafe_behaviour">Unsafe behaviour</option><option value="harassment">Harassment or threats</option><option value="fraud_or_payment">Suspected fraud or off-platform payment</option><option value="work_quality">Serious work-quality concern</option><option value="other">Other</option></select>' +
       '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
       '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
+  },
+  async mongoAccountStatus(el) {
+    if (!confirm((el.dataset.status === "suspended" ? "Suspend" : "Activate") + " this account?")) return;
+    await window.KS_API.patch("/admin/users/" + el.dataset.id + "/status", { status: el.dataset.status });
+    toast("Account status updated."); refresh();
   },
   async mongoFieldAgentActivation(el) {
     await window.KS_API.patch("/admin/field-agents/" + el.dataset.id + "/activation", { active: el.dataset.active === "true" });
