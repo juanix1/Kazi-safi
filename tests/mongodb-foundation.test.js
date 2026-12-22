@@ -154,7 +154,8 @@ test("browser loads a credential-safe MongoDB API client before app startup", as
   const api = await read("../api.js");
   assert.ok(html.indexOf('src="api.js"') < html.indexOf('src="app.js"'));
   assert.match(config, /API_BASE_URL/);
-  assert.match(config, /DATA_PROVIDER: "supabase"/);
+  assert.match(config, /DATA_PROVIDER: "mongodb"/);
+  assert.doesNotMatch(config, /SUPABASE_URL|SUPABASE_ANON_KEY/);
   assert.match(api, /credentials: "include"/);
   assert.doesNotMatch(api, /MONGODB_URI|JWT_SECRET|SUPABASE_ANON_KEY/);
 });
@@ -171,7 +172,8 @@ test("public fundi directory supports MongoDB API without changing live provider
   const config = await read("../config.js");
   assert.match(app, /CFG\.DATA_PROVIDER === "mongodb"/);
   assert.match(app, /KS_API\.get\("\/fundis\?limit=30"\)/);
-  assert.match(config, /DATA_PROVIDER: "supabase"/);
+  assert.match(config, /DATA_PROVIDER: "mongodb"/);
+  assert.doesNotMatch(config, /SUPABASE_URL|SUPABASE_ANON_KEY/);
 });
 
 
@@ -314,6 +316,7 @@ test("MongoDB password recovery uses one-time expiring tokens and email delivery
   assert.match(auth, /router\.post\("\/reset-password"/);
   assert.match(auth, /passwordResetExpiresAt/);
   assert.match(auth, /api\.resend\.com\/emails/);
+  assert.match(auth, /Password recovery email is not configured yet/);
   assert.match(user, /passwordResetTokenHash/);
   assert.match(app, /\/auth\/forgot-password/);
   assert.match(app, /\/auth\/reset-password/);
