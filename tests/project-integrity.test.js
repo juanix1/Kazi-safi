@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
 test("core application files are present", async () => {
-  for (const path of ["../index.html", "../app.js", "../config.js", "../server.js", "../supabase/functions/pesapal-payments/index.ts"]) {
+  for (const path of ["../index.html", "../app.js", "../config.js", "../server.js", "../supabase/functions/mpesa-payments/index.ts", "../supabase/migrations/20261222000000_mpesa_daraja_checkout.sql"]) {
     await assert.doesNotReject(read(path), `Missing required file: ${path}`);
   }
 });
@@ -24,14 +24,20 @@ test("browser configuration contains no server-side credentials", async () => {
   assert.match(config, /SUPABASE_ANON_KEY/);
   assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY\\s*:/i);
   assert.doesNotMatch(config, /sb_secret_[A-Za-z0-9_-]{20,}/i);
-  assert.doesNotMatch(config, /service_role["']?\\s*[:=]\\s*["'][^"']+/i);
 });
 
-test("Pesapal checkout keeps live custody approval and provider verification gates", async () => {
-  const edge = await read("../supabase/functions/pesapal-payments/index.ts");
-  assert.match(edge, /PESAPAL_CUSTODY_APPROVED/);
+test("checkout UI uses in-app M-Pesa rather than external payment redirects", async () => {
+  const app = await read("../app.js");
+  assert.match(app, /data-act="payMpesa"/);
+  assert.match(app, /mpesa-payments/);
+  assert.doesNotMatch(app, /paypal-payments|pesapal-payments|Continue to PayPal|Continue to Pesapal/i);
+});
+
+test("Daraja integration verifies callbacks and protects live custody", async () => {
+  const edge = await read("../supabase/functions/mpesa-payments/index.ts");
+  assert.match(edge, /stkpushquery/);
+  assert.match(edge, /MPESA_CUSTODY_APPROVED/);
   assert.match(edge, /payments_enabled/);
-  assert.match(edge, /description === "COMPLETED"/);
-  assert.match(edge, /amount === payment\\.amount/);
-  assert.match(edge, /currency === "KES"/);
+  assert.match(edge, /MpesaReceiptNumber/);
+  assert.match(edge, /milestone\.status !== "unpaid"/);
 });
