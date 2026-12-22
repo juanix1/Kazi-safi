@@ -1544,18 +1544,33 @@ const FORMS = {
   },
   async agentInspection(f) {
     if (!myAgent || !myAgent.active) throw new Error("Active field agent access required.");
-    const d=new FormData(f), files=Array.from(d.getAll("evidence")).filter(x=>x instanceof File && x.size);
+    const d = new FormData(f), files = Array.from(d.getAll("evidence")).filter(x => x instanceof File && x.size);
     if (!files.length) throw new Error("Upload at least one inspection photo.");
-    if (files.length>8) throw new Error("Upload no more than 8 photos per inspection.");
-    const project=f.dataset.project, paths=[];
-    for (let i=0;i<files.length;i++) {
-      if (!["image/jpeg","image/png","image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
-      const blob=await compress(files[i],1400,0.82);
-      const path=me.id+"/"+project+"/"+Date.now()+"-"+i+".jpg";
-      await upload("field-inspections",path,blob,"image/jpeg"); paths.push(path);
+    if (files.length > 8) throw new Error("Upload no more than 8 photos per inspection.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const evidence = [];
+      for (let i = 0; i < files.length; i++) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
+        const blob = await compress(files[i], 1400, 0.82);
+        const key = me.id + "/inspections/" + f.dataset.assignment + "/" + Date.now() + "-" + i + ".jpg";
+        await upload("field-inspections", key, blob, "image/jpeg"); evidence.push(key);
+      }
+      await window.KS_API.post("/field-agent/assignments/" + f.dataset.assignment + "/inspections", {
+        progress: Number(d.get("progress")), recommendation: String(d.get("recommendation")),
+        findings: String(d.get("findings") || "").trim(), evidence,
+        checklist: { identityMatched: d.has("identity"), scopeMatches: d.has("scope"), materialsMatch: d.has("materials"), workmanshipChecked: d.has("workmanship"), siteSafetyChecked: d.has("site") }
+      });
+      toast("Inspection report submitted for admin review."); refresh(); return;
     }
-    const checklist={identity_matched:d.get("identity")==="on",scope_matches:d.get("scope")==="on",materials_match:d.get("materials")==="on",workmanship_checked:d.get("workmanship")==="on",site_safety_checked:d.get("site")==="on"};
-    await rpc("fn_agent_submit_inspection",{p_assignment:f.dataset.assignment,p_milestone:d.get("milestone"),p_progress:parseInt(d.get("progress"),10),p_checklist:checklist,p_findings:String(d.get("findings")||"").trim(),p_recommendation:d.get("recommendation"),p_evidence_paths:paths});
+    const project = f.dataset.project, paths = [];
+    for (let i = 0; i < files.length; i++) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
+      const blob = await compress(files[i], 1400, 0.82);
+      const path = me.id + "/" + project + "/" + Date.now() + "-" + i + ".jpg";
+      await upload("field-inspections", path, blob, "image/jpeg"); paths.push(path);
+    }
+    const checklist = { identity_matched: d.get("identity") === "on", scope_matches: d.get("scope") === "on", materials_match: d.get("materials") === "on", workmanship_checked: d.get("workmanship") === "on", site_safety_checked: d.get("site") === "on" };
+    await rpc("fn_agent_submit_inspection", { p_assignment: f.dataset.assignment, p_milestone: d.get("milestone"), p_progress: parseInt(d.get("progress"), 10), p_checklist: checklist, p_findings: String(d.get("findings") || "").trim(), p_recommendation: d.get("recommendation"), p_evidence_paths: paths });
     toast("Inspection report submitted for admin review."); refresh();
   },
   async login(f) {
