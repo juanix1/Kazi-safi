@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import multer from "multer";
 import { Readable } from "node:stream";
 import { requireAuth } from "../middleware/auth.js";
+import { Project, FieldAgentAssignment } from "../models/Marketplace.js";
 
 const router = Router();
 async function optionalAuth(req, res, next) {
@@ -18,8 +19,8 @@ const upload = multer({
     done(allowed.includes(file.mimetype) ? null : new Error("Only JPG, PNG, WebP or PDF files are allowed."), allowed.includes(file.mimetype));
   }
 });
-const PUBLIC_BUCKETS = new Set(["avatars", "portfolio", "project-photos", "progress", "field-inspections"]);
-const PRIVATE_BUCKETS = new Set(["identity-documents"]);
+const PUBLIC_BUCKETS = new Set(["avatars", "portfolio", "project-photos"]);
+const PRIVATE_BUCKETS = new Set(["identity-documents", "progress", "field-inspections"]);
 
 router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
   try {
@@ -27,9 +28,19 @@ router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
     const bucketName = String(req.body.bucket || "");
     const key = String(req.body.key || "");
     const userId = req.user._id.toString();
+    let projectId = String(req.body.projectId || "");
+    const assignmentId = String(req.body.assignmentId || "");
     if (![...PUBLIC_BUCKETS, ...PRIVATE_BUCKETS].includes(bucketName)) return res.status(400).json({ success: false, message: "Invalid file category." });
     if (!key || key.length > 500 || key.includes("..") || !key.startsWith(userId + "/")) return res.status(400).json({ success: false, message: "Invalid file key." });
     if (bucketName === "identity-documents" && req.file.size > 5 * 1024 * 1024) return res.status(400).json({ success: false, message: "Identity files must be 5 MB or smaller." });
+    if (bucketName === "progress") {
+      if (!mongoose.isValidObjectId(projectId) || !await Project.exists({ _id: projectId, fundi: req.user._id })) return res.status(403).json({ success: false, message: "Only the assigned fundi can upload progress evidence." });
+    }
+    if (bucketName === "field-inspections") {
+      const assignment = await FieldAgentAssignment.findOne({ _id: assignmentId, agent: req.user._id, status: "assigned" });
+      if (!assignment) return res.status(403).json({ success: false, message: "Upload evidence only for your active inspection assignment." });
+      projectId = assignment.project.toString();
+    }
     const db = mongoose.connection.db;
     const files = await db.collection("fs.files").findOne({ "metadata.key": key });
     if (files) return res.status(409).json({ success: false, message: "This file key already exists." });
@@ -39,6 +50,8 @@ router.post("/", requireAuth, upload.single("file"), async (req, res, next) => {
       metadata: {
         key, ownerId: userId, bucket: bucketName,
         visibility: PRIVATE_BUCKETS.has(bucketName) ? "private" : "public",
+        ...(projectId ? { projectId } : {}),
+        ...(assignmentId ? { assignmentId } : {}),
         uploadedAt: new Date()
       }
     });
@@ -60,8 +73,12 @@ router.get("/", optionalAuth, async (req, res, next) => {
     if (!file) return res.status(404).json({ success: false, message: "File not found." });
     const isOwner = file.metadata.ownerId === req.user?._id?.toString();
     const isAdmin = req.user?.role === "admin";
-    if (file.metadata.visibility !== "public" && !isOwner && !isAdmin) return res.status(404).json({ success: false, message: "File not found." });
-    if (file.metadata.visibility === "private" && !isOwner && !isAdmin) return res.status(404).json({ success: false, message: "File not found." });
+    let projectParticipant = false;
+    if (file.metadata.projectId && req.user) {
+      const project = await Project.findById(file.metadata.projectId).select("client fundi");
+      projectParticipant = Boolean(project && [project.client?.toString(), project.fundi?.toString()].includes(req.user._id.toString()));
+    }
+    if (file.metadata.visibility !== "public" && !isOwner && !isAdmin && !projectParticipant) return res.status(404).json({ success: false, message: "File not found." });
     const grid = new mongoose.mongo.GridFSBucket(db, { bucketName: "fs" });
     res.setHeader("Content-Type", file.contentType || "application/octet-stream");
     res.setHeader("Content-Length", file.length);
