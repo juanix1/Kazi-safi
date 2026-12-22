@@ -17,6 +17,7 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/routes/fundis.js",
     "../backend/routes/messages.js",
     "../backend/routes/admin.js",
+    "../backend/scripts/bootstrap-admin.js",
     "../backend/.env.example"
   ]) await assert.doesNotReject(read(path), `Missing ${path}`);
 });
@@ -33,7 +34,8 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/routes/health.js",
     "backend/routes/fundis.js",
     "backend/routes/messages.js",
-    "backend/routes/admin.js"
+    "backend/routes/admin.js",
+    "backend/scripts/bootstrap-admin.js"
   ];
   for (const path of paths) {
     const result = spawnSync(process.execPath, ["--check", path], { encoding: "utf8" });
@@ -82,4 +84,11 @@ test("project messages are restricted to project participants", async () => {
   assert.match(messages, /accessibleProject/);
   assert.match(messages, /recipient/);
   assert.match(messages, /body\.length > 5000/);
+});
+
+test("admin bootstrap is guarded and refuses to overwrite an existing admin", async () => {
+  const bootstrap = await read("../backend/scripts/bootstrap-admin.js");
+  assert.match(bootstrap, /ALLOW_ADMIN_BOOTSTRAP/);
+  assert.match(bootstrap, /An administrator already exists/);
+  assert.match(bootstrap, /password\.length < 14/);
 });
