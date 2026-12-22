@@ -15,6 +15,7 @@ import adminRoutes from "./backend/routes/admin.js";
 import profileRoutes from "./backend/routes/profile.js";
 import workflowRoutes from "./backend/routes/workflows.js";
 import fileRoutes from "./backend/routes/files.js";
+import verificationRoutes from "./backend/routes/verification.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
@@ -57,6 +58,7 @@ app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/files", fileRoutes);
+app.use("/api/verification", verificationRoutes);
 app.use("/api/projects", projectRoutes);
 app.use("/api/fundis", fundiRoutes);
 app.use("/api/messages", messageRoutes);
