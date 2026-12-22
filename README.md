@@ -79,11 +79,22 @@ See [backend/SETUP.md](backend/SETUP.md) for authentication and administrator se
 - `backend/SETUP.md` - Setup instructions.
 - `server.js` - Express backend scaffold.
 
-## Payment Safety
+## Payments · Direct M-Pesa checkout
 
-Payments are currently in test/demo mode. No real customer funds are held or transferred.
+The checkout is being built around Safaricom Daraja STK Push. Customers enter their Safaricom number inside Kazi Safi, receive an M-Pesa prompt on their phone, approve with their PIN, and return to the project page. The app verifies the transaction against Safaricom before recording a successful payment.
 
-A licensed payment provider and appropriate legal and security reviews are required before real-money transactions are introduced.
+No external checkout redirect is part of the intended customer flow. M-Pesa is the initial payment method; card payments are not included in this release.
+
+**Live payments are disabled by default.** Before enabling production collections, the project must have:
+- A Safaricom Daraja app and approved production shortcode, consumer key, consumer secret and passkey.
+- The deployed `mpesa-payments` Supabase Edge Function and public callback URL.
+- The new M-Pesa database migration applied.
+- A legally and operationally approved arrangement for safeguarding customer funds, refunds and fundi payouts.
+- Successful sandbox and production verification, including callback reconciliation and duplicate-payment tests.
+
+Set Daraja credentials only as Supabase Edge Function secrets. Never place them in `config.js`, browser code, GitHub, or this dashboard. The function requires `MPESA_CUSTODY_APPROVED=true` and the database `payments_enabled=true` setting before live transactions can be accepted. Sandbox testing additionally requires `mpesa_sandbox_enabled=true`.
+
+See `supabase/functions/mpesa-payments/SETUP.md` for configuration steps.
 
 Never publish private credentials, database passwords, service-role keys or `.env` files.
 
