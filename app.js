@@ -1404,6 +1404,10 @@ const ACTS = {
   },
   async delPhoto(el) {
     if (!confirm("Delete this photo?")) return;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.delete("/fundis/me/portfolio?key=" + encodeURIComponent(el.dataset.path));
+      toast("Photo deleted."); refresh(); return;
+    }
     await sb.storage.from("portfolio").remove([el.dataset.path]);
     await db(sb.from("fundi_photos").delete().eq("id", el.dataset.id));
     toast("Photo deleted."); refresh();
@@ -1696,7 +1700,8 @@ const CHANGES = {
       const blob = await compress(files[i]);
       const path = me.id + "/" + Date.now() + "-" + i + ".jpg";
       await upload("portfolio", path, blob);
-      await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
+      if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/fundis/me/portfolio", { key: path });
+      else await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
     }
     toast(files.length + " photo(s) added to your portfolio.");
     el.value = "";
