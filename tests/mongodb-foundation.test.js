@@ -181,3 +181,24 @@ test("Vercel frontend build includes the browser API client", async () => {
   const config = JSON.parse(await read("../vercel.json"));
   assert.match(config.buildCommand, /cp .*api\.js/);
 });
+
+
+test("MongoDB project marketplace supports fundi quotes and client quote selection", async () => {
+  const projects = await read("../backend/routes/projects.js");
+  const app = await read("../app.js");
+  assert.match(projects, /router\.get\("\/quotes\/mine"/);
+  assert.match(projects, /router\.post\("\/:projectId\/accept-quote\/:quoteId"/);
+  assert.match(app, /window\.KS_API\.post\("\/projects\/" \+ f\.dataset\.pid \+ "\/quotes"/);
+  assert.match(app, /acceptMongoQuote/);
+  assert.match(app, /window\.KS_API\.post\("\/projects",/);
+});
+
+test("MongoDB frontend uses project dashboards and project-scoped messaging", async () => {
+  const app = await read("../app.js");
+  const messages = await read("../backend/routes/messages.js");
+  assert.match(app, /window\.KS_API\.get\("\/projects\/mine"/);
+  assert.match(app, /window\.KS_API\.get\("\/messages\/inbox"/);
+  assert.match(app, /window\.KS_API\.get\("\/messages\/" \+ pid/);
+  assert.match(messages, /router\.get\("\/inbox"/);
+  assert.match(messages, /accessibleProject/);
+});
