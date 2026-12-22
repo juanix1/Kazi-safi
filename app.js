@@ -1090,14 +1090,16 @@ VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
-    const [identityResult, fundiResult, overviewResult, userResult, agentResult, projectResult] = await Promise.all([
+    const [identityResult, fundiResult, overviewResult, userResult, agentResult, projectResult, safetyResult, inspectionResult, disputeResult] = await Promise.all([
       window.KS_API.get("/admin/identity-documents"), window.KS_API.get("/admin/fundis"),
       window.KS_API.get("/admin/overview"), window.KS_API.get("/admin/users?limit=30"),
-      window.KS_API.get("/admin/field-agents"), window.KS_API.get("/admin/projects?status=open")
+      window.KS_API.get("/admin/field-agents"), window.KS_API.get("/admin/projects?status=open"),
+      window.KS_API.get("/admin/safety-reports"), window.KS_API.get("/admin/field-inspections"), window.KS_API.get("/admin/disputes")
     ]);
     const docs = identityResult.documents || [], fundis = fundiResult.fundis || [];
     const overview = overviewResult.overview || {}, users = userResult.users || [];
     const agents = agentResult.fieldAgents || [], openProjects = projectResult.projects || [];
+    const safetyReports = safetyResult.reports || [], inspections = inspectionResult.inspections || [], disputes = disputeResult.disputes || [];
     return page('<h2>Admin dashboard</h2><div class="stats">' +
       [['Users', overview.users], ['Clients', overview.clients], ['Fundis', overview.fundis], ['Projects', overview.projects], ['Open jobs', overview.openProjects]].map(x => '<div class="stat"><b>' + Number(x[1] || 0) + '</b><span>' + x[0] + '</span></div>').join("") + '</div>' +
       '<h3 style="margin:18px 0 8px">Invite a field agent</h3><div class="panel"><form data-form="fieldAgentInvite"><label>Full name</label><input name="full_name" required minlength="2"><label>Email address</label><input name="email" type="email" required><div class="row"><div><label>Phone</label><input name="phone"></div><div><label>Home/service area</label><input name="area"></div></div><label>Service areas (comma separated)</label><input name="service_areas" placeholder="Nairobi, Kiambu, Machakos"><button class="btn btn-green btn-sm" type="submit">Send field-agent invitation</button></form></div>' +
@@ -1111,6 +1113,12 @@ VIEWS.admin = async () => {
       (fundis.length ? fundis.map(f => '<div class="proj"><h3>' + esc(f.fullName) + ' <span class="badge">' + esc(f.verificationStatus) + '</span></h3><div class="meta">' + esc(f.email) + ' · ID: ' + esc(f.identityStatus) + ' · Portfolio photos: ' + f.portfolioCount + ' · Account: ' + esc(f.accountStatus) + '</div><div class="actions">' +
         (f.verificationStatus !== "verified" ? '<button class="btn btn-green btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="verified">Verify fundi</button>' : '<span class="badge ok">Verified</span>') +
         (f.verificationStatus !== "rejected" ? '<button class="btn btn-red btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="rejected">Reject</button>' : '') + '</div></div>').join("") : '<p class="empty">No fundi profiles yet.</p>') +
+      '<h3 style="margin:18px 0 8px">Pending field inspections</h3>' +
+      (inspections.length ? inspections.map(i => '<div class="proj"><b>' + esc(i.projectTitle) + ' · ' + esc(i.agentName) + '</b><div class="meta">' + esc(i.recommendation) + ' · ' + i.progress + '% · ' + fmtT(i.createdAt) + '</div><p>' + esc(i.findings) + '</p><div class="pics">' + (i.evidence || []).map(key => '<img src="' + esc(fileUrl(key)) + '" alt="Inspection evidence">').join("") + '</div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoInspection" data-id="' + i.id + '" data-status="approved">Approve report</button><button class="btn btn-red btn-sm" data-act="reviewMongoInspection" data-id="' + i.id + '" data-status="rejected">Reject report</button></div></div>').join("") : '<p class="empty">No inspection reports awaiting review.</p>') +
+      '<h3 style="margin:18px 0 8px">Open disputes</h3><p class="note">Record an administrative decision only. This screen does not release or refund money.</p>' +
+      (disputes.length ? disputes.map(d => '<div class="proj"><b>' + esc(d.projectTitle) + ' · ' + esc(d.raisedBy) + '</b><div class="meta">' + esc(d.status) + ' · ' + fmtT(d.createdAt) + '</div><p>' + esc(d.reason) + '</p><div class="actions"><button class="btn btn-ghost btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="release">Record decision: release</button><button class="btn btn-red btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="refund">Record decision: refund</button></div></div>').join("") : '<p class="empty">No open disputes.</p>') +
+      '<h3 style="margin:18px 0 8px">Safety reports</h3>' +
+      (safetyReports.length ? safetyReports.map(r => '<div class="proj"><b>' + esc(r.category) + ' · ' + esc(r.reporter?.fullName || "User") + '</b><div class="meta">' + esc(r.status) + ' · ' + fmtT(r.createdAt) + '</div><p>' + esc(r.description) + '</p><form data-form="updateSafetyReport" data-id="' + r._id + '"><select name="status"><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select><textarea name="resolution" placeholder="Admin notes / resolution" required minlength="5"></textarea><button class="btn btn-green btn-sm" type="submit">Save safety report</button></form></div>').join("") : '<p class="empty">No safety reports.</p>') +
       '<h3 style="margin:18px 0 8px">Recent accounts</h3>' + users.map(u => '<div class="thread"><div><b>' + esc(u.fullName) + '</b><div class="meta">' + esc(u.email) + ' · ' + esc(u.role) + ' · ' + esc(u.status) + '</div></div></div>').join(""));
 
   }
@@ -1354,6 +1362,16 @@ const ACTS = {
     await window.KS_API.patch("/admin/field-agents/" + el.dataset.id + "/activation", { active: el.dataset.active === "true" });
     toast("Field-agent access updated."); refresh();
   },
+  async reviewMongoInspection(el) {
+    const reviewNote = window.prompt("Administrator review note (optional):") || "";
+    await window.KS_API.patch("/admin/field-inspections/" + el.dataset.id + "/review", { status: el.dataset.status, reviewNote });
+    toast("Inspection review saved."); refresh();
+  },
+  async resolveMongoDispute(el) {
+    if (!confirm("Record this dispute decision? This does not move funds or execute a refund.")) return;
+    await window.KS_API.patch("/disputes/" + el.dataset.id + "/resolve", { decision: el.dataset.decision });
+    toast("Dispute decision recorded. No funds were moved."); refresh();
+  },
   async mongoFundiVerification(el) {
     if (!confirm((el.dataset.status === "verified" ? "Verify" : "Reject") + " this fundi? Verification requires approved ID, profile photo and at least one portfolio image.")) return;
     await window.KS_API.patch("/admin/fundis/" + el.dataset.id + "/verification", { verificationStatus: el.dataset.status });
@@ -1542,6 +1560,11 @@ const ACTS = {
 const normPhone = s => { s = String(s || "").replace(/[\s\-().]/g, ""); if (s.startsWith("+")) s = s.slice(1); if (s.startsWith("0")) s = "254" + s.slice(1); return s; };
 const validPhone = s => /^254[17]\d{8}$/.test(s);
 const FORMS = {
+  async updateSafetyReport(f) {
+    const d = new FormData(f);
+    await window.KS_API.patch("/admin/safety-reports/" + f.dataset.id, { status: String(d.get("status")), resolution: String(d.get("resolution") || "").trim() });
+    toast("Safety report updated."); refresh();
+  },
   async fieldAgentInvite(f) {
     const d = new FormData(f);
     const serviceAreas = String(d.get("service_areas") || "").split(",").map(x => x.trim()).filter(Boolean);
