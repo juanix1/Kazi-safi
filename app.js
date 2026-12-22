@@ -1551,13 +1551,6 @@ const FORMS = {
     });
     toast("Field-agent invitation sent. Activate the account after confirming their details."); refresh();
   },
-  async fieldAgentAssign(f) {
-    const d = new FormData(f);
-    await window.KS_API.post("/admin/projects/" + f.dataset.pid + "/field-agent-assignments", {
-      agentId: String(d.get("agent_id")), note: String(d.get("note") || "").trim()
-    });
-    toast("Field inspection assigned."); refresh();
-  },
   async fieldAgentEnroll(f) {
     if (!me || me.role !== "admin") throw new Error("Admins only.");
     const d=new FormData(f);
@@ -1567,7 +1560,13 @@ const FORMS = {
   },
   async fieldAgentAssign(f) {
     if (!me || me.role !== "admin") throw new Error("Admins only.");
-    const d=new FormData(f);
+    const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/admin/projects/" + f.dataset.pid + "/field-agent-assignments", {
+        agentId: String(d.get("agent_id")), note: String(d.get("note") || "").trim()
+      });
+      toast("Field inspection assigned."); refresh(); return;
+    }
     await rpc("fn_admin_assign_field_agent",{p_project:d.get("project_id"),p_agent:d.get("agent_id"),p_note:String(d.get("note")||"").trim()});
     toast("Field agent assigned."); refresh();
   },
