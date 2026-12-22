@@ -14,6 +14,9 @@ test("MongoDB API foundation files exist", async () => {
     "../backend/routes/auth.js",
     "../backend/routes/projects.js",
     "../backend/routes/health.js",
+    "../backend/routes/fundis.js",
+    "../backend/routes/messages.js",
+    "../backend/routes/admin.js",
     "../backend/.env.example"
   ]) await assert.doesNotReject(read(path), `Missing ${path}`);
 });
@@ -27,7 +30,10 @@ test("backend JavaScript files pass syntax checks", async () => {
     "backend/middleware/auth.js",
     "backend/routes/auth.js",
     "backend/routes/projects.js",
-    "backend/routes/health.js"
+    "backend/routes/health.js",
+    "backend/routes/fundis.js",
+    "backend/routes/messages.js",
+    "backend/routes/admin.js"
   ];
   for (const path of paths) {
     const result = spawnSync(process.execPath, ["--check", path], { encoding: "utf8" });
@@ -55,4 +61,25 @@ test("payment model stores provider verification identifiers and safe states", a
   assert.match(models, /receiptNumber/);
   assert.match(models, /"succeeded"/);
   assert.match(models, /"reversed"/);
+});
+
+test("admin, fundi and project messaging routes are mounted", async () => {
+  const server = await read("../server.js");
+  assert.match(server, /app\.use\("\/api\/admin", adminRoutes\)/);
+  assert.match(server, /app\.use\("\/api\/fundis", fundiRoutes\)/);
+  assert.match(server, /app\.use\("\/api\/messages", messageRoutes\)/);
+});
+
+test("admin routes require an authenticated administrator", async () => {
+  const admin = await read("../backend/routes/admin.js");
+  assert.match(admin, /router\.use\(requireAuth, requireRole\("admin"\)\)/);
+  assert.match(admin, /verificationStatus/);
+  assert.match(admin, /status/);
+});
+
+test("project messages are restricted to project participants", async () => {
+  const messages = await read("../backend/routes/messages.js");
+  assert.match(messages, /accessibleProject/);
+  assert.match(messages, /recipient/);
+  assert.match(messages, /body\.length > 5000/);
 });
