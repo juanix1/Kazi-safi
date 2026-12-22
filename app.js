@@ -977,7 +977,12 @@ VIEWS.profile = async r => {
   const priv = CFG.DATA_PROVIDER === "mongodb" ? { phone: me.phone || "", mpesa_number: me.mpesa_number || me.mpesaPhone || "" } : ((await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {});
   let fundiBlock = "";
   let identity = null;
-  if (me.role === "fundi" && myFundi) {
+  if (me.role === "fundi" && myFundi && CFG.DATA_PROVIDER === "mongodb") {
+    fundiBlock = '<section class="panel" style="margin:16px 0"><h3>Identity verification</h3><p><span class="badge">Verification pending</span></p><p class="note">Secure private identity-document upload is not yet connected. Your profile remains pending until this is completed and reviewed.</p></section>' +
+      '<h3 style="margin:18px 0 8px">Your work</h3><label>What do you make?</label><div class="checks" id="specs">' +
+      CATS.map(c => '<label><input type="checkbox" name="spec" value="' + esc(c) + '" form="profForm" ' + ((myFundi.specialities || []).includes(c) ? "checked" : "") + '> ' + esc(c) + '</label>').join("") +
+      '</div><div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="' + (myFundi.years_experience || 0) + '" ></div><div></div></div><label>About your work</label><textarea name="bio" form="profForm">' + esc(myFundi.bio || "") + '</textarea><p class="note">Portfolio photo uploads will be enabled when secure storage is connected.</p>';
+  } else if (me.role === "fundi" && myFundi) {
     const [photos, identityRows] = await Promise.all([
       db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false })),
       db(sb.from("fundi_identity_documents").select("legal_name,status,review_note,submitted_at,reviewed_at").eq("fundi_id", me.id).maybeSingle())
