@@ -357,3 +357,15 @@ test("MongoDB progress and field-inspection evidence is private to project parti
   assert.match(app, /assignmentId: f\.dataset\.assignment/);
   assert.match(app, /projectId: el\.dataset\.pid/);
 });
+
+
+test("MongoDB project cancellation and admin account controls are role-scoped", async () => {
+  const projects = await read("../backend/routes/projects.js");
+  const admin = await read("../backend/routes/admin.js");
+  const app = await read("../app.js");
+  assert.match(projects, /router\.patch\("\/:projectId\/cancel", requireAuth, requireRole\("client"\)/);
+  assert.match(projects, /status: "open"/);
+  assert.match(app, /cancelMongoProject/);
+  assert.match(admin, /router\.patch\("\/users\/:userId\/status"/);
+  assert.match(app, /mongoAccountStatus/);
+});
