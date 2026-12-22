@@ -1,6 +1,7 @@
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { FundiProfile } from "../models/Marketplace.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
@@ -41,6 +42,7 @@ router.post("/register", async (req, res, next) => {
     const user = new User({ fullName, email, phone, role: requestedRole });
     await user.setPassword(password);
     await user.save();
+    if (requestedRole === "fundi") await FundiProfile.create({ user: user._id });
     issueSession(user, res);
     return res.status(201).json({ success: true, user: user.toSafeJSON() });
   } catch (error) {
