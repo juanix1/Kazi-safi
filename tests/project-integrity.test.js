@@ -20,8 +20,9 @@ test("JavaScript entry points pass Node syntax checks", async () => {
 
 test("browser configuration contains no server-side credentials", async () => {
   const config = await read("../config.js");
-  assert.match(config, /SUPABASE_URL/);
-  assert.match(config, /SUPABASE_ANON_KEY/);
+  assert.match(config, /DATA_PROVIDER: "mongodb"/);
+  assert.match(config, /API_BASE_URL: "\/api"/);
+  assert.doesNotMatch(config, /SUPABASE_URL|SUPABASE_ANON_KEY/);
   assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY\\s*:/i);
   assert.doesNotMatch(config, /sb_secret_[A-Za-z0-9_-]{20,}/i);
 });
