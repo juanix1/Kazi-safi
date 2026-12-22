@@ -72,7 +72,7 @@ function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").tex
 
 /* ================= state ================= */
 let sb = null, session = null, me = null, myFundi = null, myAgent = null;
-let settings = { demo: false, fee: 7, pesapalSandbox: false };
+let settings = { demo: false, fee: 7 };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
 const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
@@ -90,7 +90,7 @@ async function loadMe() {
 async function loadSettings() {
   try {
     const rows = await db(sb.from("app_settings").select("*"));
-    rows.forEach(r => { if (r.key === "demo_payments") settings.demo = r.value === "true"; if (r.key === "fee_percent") settings.fee = Number(r.value) || 7; if (r.key === "pesapal_sandbox_enabled") settings.pesapalSandbox = r.value === "true"; });
+    rows.forEach(r => { if (r.key === "demo_payments") settings.demo = r.value === "true"; if (r.key === "fee_percent") settings.fee = Number(r.value) || 7; });
   } catch (e) { /* keep defaults (demo mode) */ }
 }
 
@@ -789,8 +789,8 @@ VIEWS.project = async r => {
       if (isClient) {
         if (m.status === "unpaid" && prevDone && p.status === "hired") {
         if (settings.demo) act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Test pay ${ksh(m.amount)}</button>`;
-        else if (settings.pesapalSandbox) act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Sandbox checkout ${ksh(m.amount)}</button><span class="meta">Sandbox test only — no escrow or fundi payout.</span>`;
-        else act = '<span class="meta">In-app payments are unavailable during the public beta. Do not pay through this website.</span>';
+        
+        else act = `<button class="btn btn-green btn-sm" data-act="pay" data-ms="${m.id}" data-amt="${m.amount}" data-label="${esc(m.label)}">Pay with M-Pesa ${ksh(m.amount)}</button><span class="meta">M-Pesa STK Push · Kazi Safi checkout</span>`;
       }
         else if (m.status === "secured") act = '<span class="meta">Test status only — no real money is held by Kazi Safi.</span>';
         else if (m.status === "working") act = '<span class="meta">The fundi is working. Check the photos below.</span>';
@@ -1013,7 +1013,7 @@ VIEWS.admin = async () => {
     <button type="button" class="stat" data-act="adminJump" data-target="admin-held" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(held)}</b><span>Ledger balance (not custody) · View</span></button><div class="stat"><b>${ksh(fees)}</b><span>Fees earned</span></div>
     <button type="button" class="stat" data-act="adminJump" data-target="admin-payouts" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${ksh(sum(due, l => l.net))}</b><span>Payouts to send · View</span></button><button type="button" class="stat" data-act="adminJump" data-target="admin-disputes" style="text-align:left;font:inherit;color:inherit;cursor:pointer"><b>${disputes.length}</b><span>Open disputes · View</span></button></div>`;
 
-  h += `<section class="panel" style="margin-top:14px"><h3>Payment provider connections</h3><p class="note">Pesapal is the configured checkout integration. Live payments remain disabled until safeguarded-custody and compliance approval. PayPal is not currently available in this release.</p><b>Pesapal</b><p class="note">Register the Pesapal notification URL after configuring the credentials for the selected environment.</p><button class="btn btn-ghost btn-sm" data-act="registerPesapalIPN">Register Pesapal notification URL</button></section>`;
+  h += `<section class="panel" style="margin-top:14px"><h3>Payments · M-Pesa Daraja</h3><p class="note">Kazi Safi checkout is being prepared for an in-app M-Pesa STK Push. PayPal and Pesapal are not used. Live collections remain disabled until Safaricom credentials, callback verification and approved safeguarded-funds arrangements are configured.</p><span class="badge">Setup required</span><p class="note">Configure Daraja credentials as Supabase Edge Function secrets. Never enter API secrets in this dashboard or browser code.</p></section>`;
 
   const fundiById = Object.fromEntries(fundis.map(f => [f.id, f]));
   const pendingFundiCount = allProfiles.filter(p => p.role === "fundi" && (!fundiById[p.id] || fundiById[p.id].status !== "verified")).length;
@@ -1251,37 +1251,47 @@ const ACTS = {
         <button class="btn btn-green" data-act="confirmPay" data-ms="${d.ms}">Confirm test payment</button>`);
       return;
     }
-    if (!session || !session.access_token) throw new Error("Please sign in again before paying.");
-    openModal(`<h3>Pesapal checkout</h3>
-      <p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Continue to the configured Pesapal checkout for M-Pesa or supported cards.</p>
-      <button class="btn btn-green" style="width:100%;margin:8px 0" data-act="payPesapal" data-ms="${d.ms}" data-amt="${d.amt}">Continue to Pesapal · KES</button>
-      <p class="note">PayPal is not available in this release. Live payment remains disabled until safeguarded-custody approval is complete.</p>`);
-  },
-  async payPesapal(el) {
-    closeModal();
     if (!session?.access_token) throw new Error("Please sign in again before paying.");
-    if (!confirm("Continue to Pesapal checkout for " + ksh(el.dataset.amt) + "? Check the amount before approving payment.")) return;
-    toast("Creating secure Pesapal checkout...");
-    const { data, error } = await sb.functions.invoke("pesapal-payments", {
-      body: { action: "create-order", milestoneId: el.dataset.ms },
+    openModal(`<h3>Pay with M-Pesa</h3>
+      <p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Enter the Safaricom M-Pesa number that should receive the STK Push.</p>
+      <label for="mpesaPhone">M-Pesa phone number</label>
+      <input id="mpesaPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" maxlength="13">
+      <button class="btn btn-green" style="width:100%;margin:12px 0" data-act="payMpesa" data-ms="${d.ms}" data-amt="${d.amt}">Send M-Pesa request</button>
+      <p class="note">You will approve the payment on your phone. Never share your M-Pesa PIN with anyone.</p>`);
+  },
+  async payMpesa(el) {
+    const phone = ($("mpesaPhone")?.value || "").trim();
+    if (!/^0[17]\\d{8}$/.test(phone) && !/^254[17]\\d{8}$/.test(phone) && !/^\\+254[17]\\d{8}$/.test(phone)) {
+      throw new Error("Enter a valid Kenyan Safaricom number, e.g. 0712345678.");
+    }
+    if (!session?.access_token) throw new Error("Please sign in again before paying.");
+    toast("Sending secure M-Pesa request...");
+    const { data, error } = await sb.functions.invoke("mpesa-payments", {
+      body: { action: "initiate", milestoneId: el.dataset.ms, phone },
       headers: { Authorization: "Bearer " + session.access_token }
     });
     if (error) throw error;
-    if (!data?.redirectUrl) throw new Error(data?.error || "Pesapal checkout could not be created.");
-    location.href = data.redirectUrl;
+    if (!data?.checkoutRequestId) throw new Error(data?.error || "M-Pesa request could not be started.");
+    openModal(`<h3>Check your phone</h3>
+      <p class="note">An M-Pesa payment request for <b>${ksh(el.dataset.amt)}</b> has been sent to ${esc(phone)}. Enter your M-Pesa PIN on your phone to approve.</p>
+      <button class="btn btn-green" style="width:100%" data-act="checkMpesa" data-checkout="${esc(data.checkoutRequestId)}">I've approved · Check payment</button>
+      <p class="note">Do not pay again while this request is pending. Kazi Safi will only confirm payment after Safaricom verification.</p>`);
   },
-  async payPayPal(el) {
-    closeModal();
-    if (!session?.access_token) throw new Error("Please sign in again before paying.");
-    if (!confirm("Continue to PayPal checkout? The KSh milestone will be converted to USD using the displayed live exchange rate. Confirm the final USD amount on PayPal before paying.")) return;
-    toast("Creating secure PayPal checkout...");
-    const { data, error } = await sb.functions.invoke("paypal-payments", {
-      body: { action: "create-order", milestoneId: el.dataset.ms },
+  async checkMpesa(el) {
+    if (!session?.access_token) throw new Error("Please sign in again before checking payment.");
+    toast("Verifying payment with Safaricom...");
+    const { data, error } = await sb.functions.invoke("mpesa-payments", {
+      body: { action: "check-status", checkoutRequestId: el.dataset.checkout },
       headers: { Authorization: "Bearer " + session.access_token }
     });
     if (error) throw error;
-    if (!data?.redirectUrl) throw new Error(data?.error || "PayPal checkout could not be created.");
-    location.href = data.redirectUrl;
+    if (data?.status === "completed") {
+      closeModal(); toast("M-Pesa payment confirmed."); refresh(); return;
+    }
+    if (data?.status === "pending") {
+      toast("Payment is still pending. Approve the request on your phone, then check again."); return;
+    }
+    throw new Error(data?.message || "Safaricom has not confirmed this payment. Please contact support before retrying.");
   },
   confirmPay(el) { return rpc("fn_demo_pay", { p_milestone: el.dataset.ms }).then(() => { closeModal(); toast("Test payment recorded. The fundi can start."); refresh(); }); },
   start(el) { return rpc("fn_start_work", { p_milestone: el.dataset.ms }).then(() => { toast("Work started."); refresh(); }); },
