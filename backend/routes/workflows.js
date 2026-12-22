@@ -34,6 +34,7 @@ router.post("/projects/:projectId/visit-passes", requireRole("client"), async (r
     if (!validId(req.params.projectId)) return res.status(400).json({ success: false, message: "Invalid project ID." });
     const project = await Project.findOne({ _id: req.params.projectId, client: req.user._id }).select("client fundi title");
     if (!project || !project.fundi) return res.status(409).json({ success: false, message: "A visit pass can be issued after a fundi is assigned to the project." });
+    await VisitPass.updateMany({ project: project._id, status: "issued" }, { $set: { status: "cancelled" } });
     const token = crypto.randomBytes(24).toString("hex");
     const pin = String(crypto.randomInt(100000, 1000000));
     const now = new Date();
