@@ -11,10 +11,11 @@ const isProduction = process.env.NODE_ENV === "production";
 const cookieOptions = {
   httpOnly: true,
   secure: isProduction,
-  sameSite: isProduction ? "none" : "lax",
+  sameSite: "lax",
   path: "/",
   maxAge: 7 * 24 * 60 * 60 * 1000
 };
+const csrfOptions = { httpOnly: false, secure: isProduction, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 * 1000 };
 
 function issueSession(user, res) {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -27,6 +28,7 @@ function issueSession(user, res) {
     expiresIn: "7d"
   });
   res.cookie(COOKIE_NAME, token, cookieOptions);
+  res.cookie("kazi_csrf", crypto.randomBytes(32).toString("hex"), csrfOptions);
 }
 
 router.post("/register", async (req, res, next) => {
@@ -125,6 +127,7 @@ router.post("/reset-password", async (req, res, next) => {
 
 router.post("/logout", (req, res) => {
   res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: undefined });
+  res.clearCookie("kazi_csrf", { ...csrfOptions, maxAge: undefined });
   res.json({ success: true, message: "Signed out." });
 });
 
