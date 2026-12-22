@@ -1104,29 +1104,6 @@ VIEWS.admin = async () => {
 /* ================= actions (buttons) ================= */
 const ACTS = {
   adminJump(el) { const target = document.getElementById(el.dataset.target); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" }); },
-  async verifyPayPal() {
-    if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
-    toast("Checking PayPal credentials securely...");
-    const { data, error } = await sb.functions.invoke("paypal-payments", {
-      body: { action: "verify-credentials" },
-      headers: { Authorization: "Bearer " + session.access_token }
-    });
-    if (error) throw error;
-    if (!data?.authenticated) throw new Error(data?.message || data?.error || "PayPal credential check failed.");
-    const envLabel = data.environment === "live" ? "Live production" : "Sandbox";
-    openModal(`<h3>PayPal credentials connected</h3><p class="note">PayPal accepted the credentials stored in Supabase. No payment was created and no money was charged.</p><p class="meta">Environment: ${envLabel} · Authentication: successful</p><button class="btn btn-green" data-act="closeModal">Close</button>`);
-  },
-  async registerPesapalIPN() {
-    if (!me || me.role !== "admin" || !session?.access_token) throw new Error("Admin sign-in is required.");
-    const { data, error } = await sb.functions.invoke("pesapal-payments", {
-      body: { action: "register-ipn" },
-      headers: { Authorization: "Bearer " + session.access_token }
-    });
-    if (error) throw error;
-    if (!data || !data.registered) throw new Error((data && data.error) || "Pesapal IPN registration failed.");
-    toast("Pesapal notification URL registered successfully.");
-    openModal('<h3>Pesapal notification registered</h3><p class="note">The Pesapal notification URL has been saved securely for the currently configured Pesapal environment.</p><p class="meta">'+esc(data.url)+'</p><button class="btn btn-green" data-act="closeModal">Close</button>');
-  },
   async updateSafetyReport(el) {
     const note = prompt("Optional admin note (do not include ID numbers or passwords):") || "";
     if (!confirm("Update this safety report to " + el.dataset.status + "?")) return;
