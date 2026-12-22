@@ -22,7 +22,7 @@ The live production website remains on Supabase. The migration branch is not yet
 - Client and fundi authentication, role checks, secure sessions, CSRF protection and password recovery.
 - Fundi profiles, verified directory, portfolio photos and client reviews.
 - Project posting, quotations, quote acceptance, project dashboards and project messaging.
-- Milestones, work stages, progress evidence, activity history, disputes and notifications.
+- Milestones, work stages, progress evidence, activity history, disputes, notifications and one-time site-visit passes.
 - Private identity-document uploads with AES-256-GCM ID-number encryption and administrator review.
 - Admin tools for fundi verification, field-agent invitations/activation/assignments, safety reports and inspection reviews.
 - Daraja STK Push and callback/status reconciliation endpoints. Sandbox is disabled by default; live collections and payouts remain disabled until custody safeguards are approved.
