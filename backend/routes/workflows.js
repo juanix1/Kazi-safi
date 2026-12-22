@@ -157,6 +157,32 @@ router.post("/projects/:projectId/disputes", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get("/admin/disputes", requireRole("admin"), async (req, res, next) => {
+  try {
+    const disputes = await Dispute.find({ status: { $in: ["open", "reviewing"] } })
+      .populate("project", "title location status").populate("raisedBy", "fullName")
+      .sort({ createdAt: -1 }).limit(200);
+    res.json({ success: true, disputes: disputes.map(d => ({
+      id: d._id.toString(), projectId: d.project?._id?.toString(), projectTitle: d.project?.title || "Project",
+      raisedBy: d.raisedBy?.fullName || "User", reason: d.reason, status: d.status, createdAt: d.createdAt
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.get("/admin/field-inspections", requireRole("admin"), async (req, res, next) => {
+  try {
+    const inspections = await FieldInspection.find({ status: "pending" })
+      .populate("project", "title location status").populate("agent", "fullName email")
+      .sort({ createdAt: -1 }).limit(200);
+    res.json({ success: true, inspections: inspections.map(i => ({
+      id: i._id.toString(), projectId: i.project?._id?.toString(), projectTitle: i.project?.title || "Project",
+      agentName: i.agent?.fullName || "Field agent", progress: i.progress,
+      recommendation: i.recommendation, findings: i.findings, evidence: i.evidence, checklist: i.checklist,
+      createdAt: i.createdAt
+    })) });
+  } catch (error) { next(error); }
+});
+
 router.patch("/disputes/:disputeId/resolve", requireRole("admin"), async (req, res, next) => {
   try {
     if (!validId(req.params.disputeId)) return res.status(400).json({ success: false, message: "Invalid dispute ID." });
