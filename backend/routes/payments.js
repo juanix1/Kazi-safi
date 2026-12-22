@@ -53,6 +53,7 @@ function callbackItems(callback) {
 async function reconcile(checkoutRequestId, callback = null) {
   const tx = await PaymentTransaction.findOne({ checkoutRequestId, provider: "mpesa" });
   if (!tx) throw new Error("Payment record was not found.");
+  if (callback) { tx.rawCallback = callback; await tx.save(); }
   const query = await querySafaricom(checkoutRequestId);
   if (query.ResultCode === undefined || query.ResultCode === null) return { status: "pending", custodyConfirmed: false };
   const resultCode = Number(query.ResultCode);
@@ -152,6 +153,10 @@ router.post("/mpesa/check-status", requireAuth, requireRole("client"), async (re
     }
     const result = await querySafaricom(checkoutRequestId);
     if (result.ResultCode === undefined || result.ResultCode === null) return res.json({ success: true, status: "pending", custodyConfirmed: false });
+    if (Number(result.ResultCode) === 0 && tx.rawCallback) {
+      const reconciled = await reconcile(checkoutRequestId, tx.rawCallback);
+      return res.json({ success: true, status: reconciled.status, custodyConfirmed: reconciled.custodyConfirmed });
+    }
     if (Number(result.ResultCode) !== 0) {
       tx.status = Number(result.ResultCode) === 1032 ? "cancelled" : "failed";
       tx.resultCode = String(result.ResultCode); tx.resultDescription = String(result.ResultDesc || "");
