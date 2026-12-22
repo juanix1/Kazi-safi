@@ -13,6 +13,7 @@ import fundiRoutes from "./backend/routes/fundis.js";
 import messageRoutes from "./backend/routes/messages.js";
 import adminRoutes from "./backend/routes/admin.js";
 import profileRoutes from "./backend/routes/profile.js";
+import workflowRoutes from "./backend/routes/workflows.js";
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
@@ -58,6 +59,7 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/fundis", fundiRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api", workflowRoutes);
 
 app.use((req, res) => res.status(404).json({
   success: false,
