@@ -99,7 +99,7 @@ test("profile API is authenticated and supports fundi profile details", async ()
   const profile = await read("../backend/routes/profile.js");
   const server = await read("../server.js");
   assert.ok(server.includes('app.use("/api/profile", profileRoutes)'));
-  assert.match(profile, /router\\.use\\(requireAuth\\)/);
+  assert.ok(profile.includes("router.use(requireAuth)"));
   assert.match(profile, /serviceAreas/);
   assert.match(profile, /verificationStatus/);
   assert.match(profile, /mpesaPhone/);
