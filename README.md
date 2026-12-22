@@ -15,7 +15,7 @@ The migration branch `migration/mongodb-atlas` is being prepared to replace Supa
 - **Email:** Resend for password recovery and field-agent invitations
 - **Payments:** Safaricom Daraja through the server-side API
 
-The live production website remains on Supabase. The migration branch is not yet approved for production cutover.
+The migration branch now selects MongoDB for its preview configuration. The live production website on `main` remains unchanged until data migration and acceptance are complete.
 
 ## Implemented in the migration branch
 
@@ -47,9 +47,10 @@ Never commit secrets, database URIs, private keys or `.env` files.
 
 - GitHub branch: [`migration/mongodb-atlas`](https://github.com/juanix1/Kazi-safi/tree/migration/mongodb-atlas)
 - Vercel preview: [Open migration preview](https://kazi-safi-git-migration-mongodb-atlas-njia1.vercel.app)
-- Render API: not yet created or deployed.
-- MongoDB Atlas connection from Render: not yet verified.
-- Supabase data export/import: not yet completed.
+- Render API service: created, but currently failing startup because `MONGODB_URI`, `JWT_SECRET` and `PII_ENCRYPTION_KEY` are not configured.
+- MongoDB Atlas: cluster is running; seven collections exist but currently contain zero documents.
+- Supabase data export/import: not completed; the legacy Kazi Safi source was unavailable for export.
+- Vercel: the migration branch's latest build is rate-limited; the existing preview is from an earlier commit.
 - Production provider switch: not performed.
 
 See [backend/SETUP.md](backend/SETUP.md) and [MONGODB_MIGRATION_PLAN.md](MONGODB_MIGRATION_PLAN.md) for the setup runbook and cutover gates.
