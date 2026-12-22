@@ -465,7 +465,7 @@ VIEWS.forgot = async () => page(`<div class="panel" style="max-width:440px;margi
 VIEWS.reset = async () => {
   if (!session) return loginPrompt("Open the link from your email to reset your password.");
   return page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>Choose a new password</h2>
-  <form data-form="reset"><label for="pw">New password (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+  <form data-form="reset"><label for="pw">New password (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
   <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Save")}</button></div></form></div>`);
 };
 VIEWS.signup = async r => {
@@ -478,7 +478,7 @@ VIEWS.signup = async r => {
     <form data-form="signup"><input type="hidden" name="role" id="roleIn" value="${as}">
       <label for="fn">${t("Full name")}</label><input id="fn" name="full_name" required minlength="2" autocomplete="name">
       <label for="em">${t("Email")}</label><input id="em" name="email" type="email" required autocomplete="email">
-      <label for="pw">${t("Password")} (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+      <label for="pw">${t("Password")} (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
       <div class="row"><div><label for="ph">${t("Phone number")} (M-Pesa)</label><input id="ph" name="phone" inputmode="tel" placeholder="07XX XXX XXX" required></div>
       <div><label for="ar">${t("Your area")}</label><input id="ar" name="area" list="areas" required placeholder="e.g. Kikuyu"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
@@ -546,11 +546,11 @@ VIEWS.fundis = async () => {
 };
 
 VIEWS.fundi = async r => {
-  if (!UUID.test(r.id)) return VIEWS.notfound();
+  if (!(CFG.DATA_PROVIDER === "mongodb" ? /^[a-f0-9]{24}$/i.test(r.id) : UUID.test(r.id))) return VIEWS.notfound();
   const all = await loadFundis(false);
   const f = all.find(x => x.id === r.id);
   if (!f) return page('<p class="empty">Fundi not found.</p>');
-  const revs = await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
+  const revs = CFG.DATA_PROVIDER === "mongodb" ? ((await window.KS_API.get("/fundis/" + f.id + "/reviews")).reviews || []) : await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
   const canHire = !me || me.role === "client";
   return page(`<a class="meta" href="#/fundis">&larr; All fundis</a>
     <div class="panel" style="margin-top:10px"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
@@ -561,7 +561,7 @@ VIEWS.fundi = async r => {
       ${f.years ? `<p class="meta" style="margin-top:8px">${f.years} years experience</p>` : ""}
       <div class="actions" style="margin-top:14px">
         ${canHire ? `<a class="btn btn-green" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
-        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : ""}</div></div>
+        ${session && me && me.id !== f.id && CFG.DATA_PROVIDER !== "mongodb" ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : session && CFG.DATA_PROVIDER === "mongodb" ? '<span class="note">Start a project to open a secure project chat.</span>' : ""}</div></div>
     <h3 style="margin:18px 0 8px">Past work</h3>
     ${f.photos.length ? `<div class="pgrid">${f.photos.map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" data-act="bigpic" data-src="${esc(p.url)}" style="cursor:zoom-in" loading="lazy">`).join("")}</div>` : '<p class="meta">No photos yet.</p>'}
     <h3 style="margin:18px 0 8px">Reviews</h3>
@@ -574,7 +574,7 @@ VIEWS.post = async r => {
   if (!me) return noProfile();
   if (me.role !== "client") return page('<div class="warnbox">Only clients can post jobs. Fundis can find work on the <a href="#/jobs">Job board</a>.</div>');
   const fundis = await loadFundis(false);
-  const pre = UUID.test(r.query.get("fundi") || "") ? r.query.get("fundi") : "";
+  const pre = (CFG.DATA_PROVIDER === "mongodb" ? /^[a-f0-9]{24}$/i.test(r.query.get("fundi") || "") : UUID.test(r.query.get("fundi") || "")) ? r.query.get("fundi") : "";
   const pf = fundis.find(f => f.id === pre);
   const today = new Date().toISOString().slice(0, 10);
   afterRender = () => estimate();
