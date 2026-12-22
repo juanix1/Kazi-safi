@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
       const { data: tx } = await db.from("payment_transactions").select("id,client_id,provider_status,order_tracking_id")
         .eq("order_tracking_id", checkoutId).eq("provider", "mpesa").maybeSingle();
       if (!tx || tx.client_id !== userData.user.id) return json({ error: "Payment record not found." }, 404);
-      if (tx.provider_status === "completed") return json({ status: "completed", custodyConfirmed: false });
+      if (tx.provider_status === "completed") {\n        const { data: liveSetting } = await db.from("app_settings").select("value").eq("key", "payments_enabled").maybeSingle();\n        return json({ status: "completed", custodyConfirmed: env("MPESA_CUSTODY_APPROVED") === "true" && liveSetting?.value === "true" });\n      }
       const result = await verifyAndSettle(db, checkoutId);
       return json({ status: result.provider_status === "completed" ? "completed" :
         result.provider_status === "failed" || result.provider_status === "cancelled" ? result.provider_status : "pending",
