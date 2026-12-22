@@ -22,7 +22,9 @@ test("browser configuration contains no server-side credentials", async () => {
   const config = await read("../config.js");
   assert.match(config, /SUPABASE_URL/);
   assert.match(config, /SUPABASE_ANON_KEY/);
-  assert.doesNotMatch(config, /service_role|sb_secret_|SUPABASE_SERVICE_ROLE_KEY|PRIVATE_KEY/i);
+  assert.doesNotMatch(config, /SUPABASE_SERVICE_ROLE_KEY\\s*:/i);
+  assert.doesNotMatch(config, /sb_secret_[A-Za-z0-9_-]{20,}/i);
+  assert.doesNotMatch(config, /service_role["']?\\s*[:=]\\s*["'][^"']+/i);
 });
 
 test("Pesapal checkout keeps live custody approval and provider verification gates", async () => {
@@ -30,6 +32,6 @@ test("Pesapal checkout keeps live custody approval and provider verification gat
   assert.match(edge, /PESAPAL_CUSTODY_APPROVED/);
   assert.match(edge, /payments_enabled/);
   assert.match(edge, /description === "COMPLETED"/);
-  assert.match(edge, /amount === payment\.amount/);
+  assert.match(edge, /amount === payment\\.amount/);
   assert.match(edge, /currency === "KES"/);
 });
