@@ -98,7 +98,7 @@ test("admin bootstrap is guarded and refuses to overwrite an existing admin", as
 test("profile API is authenticated and supports fundi profile details", async () => {
   const profile = await read("../backend/routes/profile.js");
   const server = await read("../server.js");
-  assert.match(server, /app\\.use\\("\\/api\\/profile", profileRoutes\\)/);
+  assert.ok(server.includes('app.use("/api/profile", profileRoutes)'));
   assert.match(profile, /router\\.use\\(requireAuth\\)/);
   assert.match(profile, /serviceAreas/);
   assert.match(profile, /verificationStatus/);
