@@ -8,6 +8,7 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 test("MongoDB API foundation files exist", async () => {
   for (const path of [
     "../backend/config/db.js",
+    "../api.js",
     "../backend/models/User.js",
     "../backend/models/Marketplace.js",
     "../backend/middleware/auth.js",
@@ -27,6 +28,7 @@ test("MongoDB API foundation files exist", async () => {
 test("backend JavaScript files pass syntax checks", async () => {
   const paths = [
     "server.js",
+    "api.js",
     "backend/config/db.js",
     "backend/models/User.js",
     "backend/models/Marketplace.js",
@@ -136,4 +138,22 @@ test("project workflow APIs enforce participant and role boundaries", async () =
   assert.match(workflows, /FieldInspection/);
   const admin = await read("../backend/routes/admin.js");
   assert.ok(admin.includes('router.patch("/field-agents/:userId/activation"'));
+});
+
+test("browser loads a credential-safe MongoDB API client before app startup", async () => {
+  const html = await read("../index.html");
+  const config = await read("../config.js");
+  const api = await read("../api.js");
+  assert.ok(html.indexOf('src="api.js"') < html.indexOf('src="app.js"'));
+  assert.match(config, /API_BASE_URL/);
+  assert.match(config, /DATA_PROVIDER: "supabase"/);
+  assert.match(api, /credentials: "include"/);
+  assert.doesNotMatch(api, /MONGODB_URI|JWT_SECRET|SUPABASE_ANON_KEY/);
+});
+
+test("MongoDB project dashboard endpoint is mounted and role-scoped", async () => {
+  const projects = await read("../backend/routes/projects.js");
+  assert.match(projects, /router\.get\("\/mine"/);
+  assert.match(projects, /req\.user\.role === "client"/);
+  assert.match(projects, /req\.user\.role === "fundi"/);
 });
