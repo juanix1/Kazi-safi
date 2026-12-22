@@ -202,10 +202,11 @@ function compress(file, max, q) {
     rd.readAsDataURL(file);
   });
 }
-async function upload(bucket, path, blob, contentType = "image/jpeg") {
+async function upload(bucket, path, blob, contentType = "image/jpeg", extra = {}) {
   if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
     const form = new FormData(); form.append("file", blob, String(path).split("/").pop() || "upload");
     form.append("bucket", bucket); form.append("key", path);
+    Object.entries(extra || {}).forEach(([key, value]) => { if (value !== undefined && value !== null) form.append(key, String(value)); });
     await window.KS_API.post("/files", form); return;
   }
   const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
@@ -1618,7 +1619,7 @@ const FORMS = {
       if (!["image/jpeg", "image/png", "image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
       const blob = await compress(files[i], 1400, 0.82);
       const path = me.id + "/" + project + "/" + Date.now() + "-" + i + ".jpg";
-      await upload("field-inspections", path, blob, "image/jpeg"); paths.push(path);
+      await upload("field-inspections", path, blob, "image/jpeg", { assignmentId: f.dataset.assignment }); paths.push(path);
     }
     const checklist = { identity_matched: d.get("identity") === "on", scope_matches: d.get("scope") === "on", materials_match: d.get("materials") === "on", workmanship_checked: d.get("workmanship") === "on", site_safety_checked: d.get("site") === "on" };
     await rpc("fn_agent_submit_inspection", { p_assignment: f.dataset.assignment, p_milestone: d.get("milestone"), p_progress: parseInt(d.get("progress"), 10), p_checklist: checklist, p_findings: String(d.get("findings") || "").trim(), p_recommendation: d.get("recommendation"), p_evidence_paths: paths });
@@ -1721,7 +1722,7 @@ const FORMS = {
         if (!photos[i].type.startsWith("image/")) throw new Error("Project attachments must be images.");
         const blob = await compress(photos[i], 1600, 0.82);
         const key = me.id + "/projects/" + result.project.id + "/" + Date.now() + "-" + i + ".jpg";
-        await upload("project-photos", key, blob);
+        await upload("project-photos", key, blob, "image/jpeg", { projectId: result.project.id });
         await window.KS_API.post("/projects/" + result.project.id + "/photos", { key });
       }
       toast("Project posted. Fundis can now send quotes.");
@@ -1867,7 +1868,7 @@ const CHANGES = {
     toast("Uploading photo...");
     const blob = await compress(file);
     const path = el.dataset.pid + "/" + el.dataset.ms + "-" + Date.now() + ".jpg";
-    await upload("progress", path, blob);
+    await upload("progress", path, blob, "image/jpeg", { projectId: el.dataset.pid });
     if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
       await window.KS_API.post("/projects/" + el.dataset.pid + "/milestones/" + el.dataset.ms + "/photos", { key: path, caption: "" });
       toast("Progress photo uploaded."); refresh(); return;
