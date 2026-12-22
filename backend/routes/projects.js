@@ -43,6 +43,19 @@ router.get("/", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get("/quotes/mine", requireAuth, requireRole("fundi"), async (req, res, next) => {
+  try {
+    const quotes = await Quote.find({ fundi: req.user._id })
+      .populate("project", "title category location budget status")
+      .sort({ updatedAt: -1 }).limit(200);
+    res.json({ success: true, quotes: quotes.map(q => ({
+      id: q._id.toString(), projectId: q.project?._id?.toString(),
+      project: q.project ? { title: q.project.title, category: q.project.category, location: q.project.location, budget: q.project.budget, status: q.project.status } : null,
+      amount: q.amount, message: q.message, estimatedDays: q.estimatedDays, status: q.status
+    })) });
+  } catch (error) { next(error); }
+});
+
 router.post("/", requireAuth, requireRole("client"), async (req, res, next) => {
   try {
     const title = String(req.body.title || "").trim();
