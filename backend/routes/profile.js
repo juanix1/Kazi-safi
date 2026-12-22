@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import User from "../models/User.js";
 import mongoose from "mongoose";
-import { FundiProfile } from "../models/Marketplace.js";
+import { FundiProfile, FundiIdentityDocument } from "../models/Marketplace.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -13,6 +13,7 @@ router.get("/me", async (req, res, next) => {
     const fundiProfile = user.role === "fundi"
       ? await FundiProfile.findOne({ user: user._id })
       : null;
+    const identityDocument = user.role === "fundi" ? await FundiIdentityDocument.findOne({ fundi: user._id }).select("status legalName submittedAt reviewedAt") : null;
     res.json({
       success: true,
       profile: {
@@ -27,7 +28,9 @@ router.get("/me", async (req, res, next) => {
           verificationStatus: fundiProfile.verificationStatus,
           portfolio: fundiProfile.portfolio,
           averageRating: fundiProfile.averageRating,
-          reviewCount: fundiProfile.reviewCount
+          reviewCount: fundiProfile.reviewCount,
+          identityStatus: identityDocument?.status || "not_submitted",
+          identityLegalName: identityDocument?.legalName || ""
         } : null
       }
     });
