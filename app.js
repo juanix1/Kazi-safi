@@ -764,7 +764,7 @@ VIEWS.project = async r => {
     const quoteCards = isClient && p.status === "open" ? quotes.map(q =>
       '<div class="proj"><h3>' + esc(q.fundi || "Fundi") + ' · ' + ksh(q.amount) + '</h3><p>' + esc(q.message || "") + '</p><button class="btn btn-green btn-sm" data-act="acceptMongoQuote" data-pid="' + p.id + '" data-qid="' + q.id + '">Accept quote</button></div>'
     ).join("") : "";
-    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%</div></div>').join("");
+    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%</div>' + (isClient && m.status === "unpaid" ? '<button class="btn btn-green btn-sm" data-act="pay" data-ms="' + m.id + '" data-amt="' + m.amount + '">Pay milestone with M-Pesa</button>' : '') + '</div>').join("");
     const stageCards = stages.map(st => '<div class="proj"><b>' + esc(st.title) + '</b><div class="meta">Stage ' + (st.sequence + 1) + ' · ' + esc(st.status) + '</div><p>' + esc(st.description || "") + '</p><div class="actions">' +
       (isClient && st.status === "proposed" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="approve">Approve stage</button><button class="btn btn-red btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="reject">Request changes</button>' : '') +
       (isFundi && st.status === "approved" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="start">Start stage</button>' : '') +
@@ -1383,6 +1383,9 @@ const ACTS = {
   },
   async pay(el) {
     const d = el.dataset;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      openModal(`<h3>Pay with M-Pesa</h3><p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Enter the Safaricom number that should receive the STK Push. Live collections remain disabled until safeguarded custody approval is configured.</p><label for="mpesaPhone">M-Pesa phone number</label><input id="mpesaPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" maxlength="13"><button class="btn btn-green" style="width:100%;margin:12px 0" data-act="payMpesa" data-ms="${d.ms}" data-amt="${d.amt}">Send M-Pesa request</button><p class="note">Never share your M-Pesa PIN.</p>`); return;
+    }
     if (settings.demo) {
       openModal(`<h3>Pay ${ksh(d.amt)} <span class="badge">test mode</span></h3>
         <p class="note">This legacy demo payment is simulated and does not move real money.</p>
@@ -1402,6 +1405,11 @@ const ACTS = {
     if (!/^0[17]\\d{8}$/.test(phone) && !/^254[17]\\d{8}$/.test(phone) && !/^\\+254[17]\\d{8}$/.test(phone)) {
       throw new Error("Enter a valid Kenyan Safaricom number, e.g. 0712345678.");
     }
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      toast("Sending secure M-Pesa request...");
+      const data = await window.KS_API.post("/payments/mpesa/initiate", { milestoneId: el.dataset.ms, phone });
+      openModal(`<h3>Check your phone</h3><p class="note">An M-Pesa request for <b>${ksh(el.dataset.amt)}</b> has been sent to ${esc(phone)}. Approve it on your phone, then check the status here.</p><button class="btn btn-green" style="width:100%" data-act="checkMpesa" data-checkout="${esc(data.checkoutRequestId)}">I have approved · Check payment</button><p class="note">Do not send another payment while this request is pending.</p>`); return;
+    }
     if (!session?.access_token) throw new Error("Please sign in again before paying.");
     toast("Sending secure M-Pesa request...");
     const { data, error } = await sb.functions.invoke("mpesa-payments", {
@@ -1416,6 +1424,13 @@ const ACTS = {
       <p class="note">Do not pay again while this request is pending. Kazi Safi will only confirm payment after Safaricom verification.</p>`);
   },
   async checkMpesa(el) {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      toast("Verifying payment with Safaricom...");
+      const data = await window.KS_API.post("/payments/mpesa/check-status", { checkoutRequestId: el.dataset.checkout });
+      if (data.status === "succeeded") { closeModal(); toast(data.custodyConfirmed ? "M-Pesa payment verified and safeguarded milestone secured." : "Payment verified, but funds are not secured by Kazi Safi. Do not start work until support confirms the safeguarded arrangement."); refresh(); return; }
+      if (data.status === "pending") { toast(data.message || "Payment is still pending. Check again shortly."); return; }
+      throw new Error("Payment status: " + data.status + ". Contact support before retrying.");
+    }
     if (!session?.access_token) throw new Error("Please sign in again before checking payment.");
     toast("Verifying payment with Safaricom...");
     const { data, error } = await sb.functions.invoke("mpesa-payments", {
