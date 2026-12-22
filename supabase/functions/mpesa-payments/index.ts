@@ -200,7 +200,7 @@ Deno.serve(async (req) => {
     const { data: inserted, error: insertError } = await db.from("payment_transactions").insert({
       project_id: project.id, milestone_id: milestone.id, client_id: userData.user.id,
       amount: milestone.amount, currency: "KES", provider: "mpesa",
-      merchant_reference: ref, provider_status: "initiated"
+      merchant_reference: ref, mpesa_phone_number: phone, provider_status: "initiated"
     }).select().single();
     if (insertError) throw insertError;
 
