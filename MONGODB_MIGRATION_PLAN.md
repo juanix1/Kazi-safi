@@ -43,14 +43,14 @@
 - Sandbox and live-payment flags default to disabled.
 
 ### Frontend migration
-The MongoDB branch now has API paths for authentication, profiles, fundi discovery, projects, quotes, messaging, notifications, project tracking, uploads, admin workflows, field agents and M-Pesa UI. The production provider flag remains `DATA_PROVIDER: "supabase"` intentionally. The remaining Supabase references must be audited and migrated before that flag changes.
+The MongoDB branch now has API paths for authentication, profiles, fundi discovery, projects, quotes, messaging, notifications, project tracking, uploads, admin workflows, field agents and M-Pesa UI. The migration branch now selects `DATA_PROVIDER: "mongodb"`; the `main` branch and its live Supabase deployment have not been changed. Legacy Supabase fallback code and Edge Function/migration artifacts remain in the branch for audit only; they must not be invoked by the MongoDB provider and should be removed only after parity and data-retention decisions are complete.
 
 ## Outstanding release blockers
 
-1. **Legacy data export:** the Kazi Safi Supabase project currently referenced by the frontend is inactive and was not accessible for export during this migration. No user, project, message, payment or storage data has been imported. Restore that source project or explicitly choose a fresh-start migration before any cutover. The separate Mama Mboga Connect project must not be used or changed.
+1. **Legacy data export:** the Kazi Safi Supabase project previously referenced by the frontend was inactive and was not accessible for export during this migration. The new Atlas database currently has seven collections and zero documents; no user, project, message, payment or storage data has been imported. Restore/export the Kazi Safi source or explicitly approve a fresh start before any production cutover. The separate Mama Mboga Connect project must not be used or changed.
 2. **Remaining frontend parity:** audit and replace all remaining Supabase Auth, Database, Realtime, Storage, RPC and Edge Function calls. Do not globally replace SDK calls.
-3. **Deployment secrets:** configure Atlas URI, JWT secret, PII encryption key, Resend key/from address and Daraja sandbox credentials in Render's private environment.
-4. **Render deployment:** create the API service from `render.yaml`, verify `/api/health/ready`, and confirm Atlas connectivity.
+3. **Deployment secrets:** Render currently lacks `MONGODB_URI`, `JWT_SECRET` and `PII_ENCRYPTION_KEY`; configure these in the private environment. Resend credentials are still required to enable password recovery and field-agent invitation emails. Daraja sandbox credentials are required before sandbox checkout can be enabled.
+4. **Render deployment:** the API service now exists, but its latest deploy fails at startup because `MONGODB_URI` is missing. Configure the secrets, redeploy, verify `/api/health/ready`, and confirm Atlas connectivity.
 5. **Vercel proxy:** verify the `/api` rewrite to the Render service and test cookie/CSRF behaviour on the verified production domain.
 6. **Integration tests:** run real Atlas-backed tests for signup/login/recovery, media access, projects, quotes, messaging, workflows, admin, field agents and sandbox Daraja callbacks.
 7. **Data reconciliation:** import all source records and files, reconcile counts/references/ownership/history/payment audit records, and verify backups and rollback.
