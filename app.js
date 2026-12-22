@@ -206,6 +206,16 @@ async function signedMap(paths) {
 
 /* ================= data loaders ================= */
 async function loadFundis(includeRejected) {
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/fundis?limit=30");
+    return (result.fundis || []).map(f => ({
+      id: f.id, name: f.fullName || "Fundi", area: (f.serviceAreas || [])[0] || "",
+      avatar: f.avatarUrl || "", bio: f.bio || "", specialities: f.skills || [],
+      years: f.experienceYears || 0, status: f.verificationStatus,
+      verified: f.verificationStatus === "verified", rating: Number(f.averageRating || 0),
+      reviews: Number(f.reviewCount || 0), photos: []
+    })).filter(f => includeRejected || f.verified);
+  }
   const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status === "verified");
   if (!fp.length) return [];
   const ids = fp.map(f => f.id);
