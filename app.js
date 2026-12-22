@@ -1263,7 +1263,9 @@ const ACTS = {
     });
     if (error) throw error;
     if (data?.status === "completed") {
-      closeModal(); toast("M-Pesa payment confirmed."); refresh(); return;
+      closeModal();
+      toast(data.custodyConfirmed ? "M-Pesa payment confirmed and funds secured." : "M-Pesa test payment verified; no funds are secured and work is not unlocked.");
+      refresh(); return;
     }
     if (data?.status === "pending") {
       toast("Payment is still pending. Approve the request on your phone, then check again."); return;
