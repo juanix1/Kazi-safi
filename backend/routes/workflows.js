@@ -3,7 +3,8 @@ import mongoose from "mongoose";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
   Project, ProjectStage, StageActivity, ProjectActivity,
-  Dispute, Review, Notification
+  Dispute, Review, Notification, SafetyReport,
+  FieldAgent, FieldAgentAssignment, FieldInspection
 } from "../models/Marketplace.js";
 
 const router = Router();
@@ -189,6 +190,117 @@ router.patch("/notifications/:notificationId/read", async (req, res, next) => {
     );
     if (!notification) return res.status(404).json({ success: false, message: "Unread notification not found." });
     res.json({ success: true, notification });
+  } catch (error) { next(error); }
+});
+
+
+// Trust and safety reports
+router.post("/projects/:projectId/safety-reports", async (req, res, next) => {
+  try {
+    const project = await participantProject(req.params.projectId, req.user);
+    if (!project || req.user.role === "admin") return res.status(404).json({ success: false, message: "Project not found." });
+    const category = String(req.body.category || "").trim();
+    const description = String(req.body.description || "").trim();
+    if (!category || category.length > 100 || description.length < 10 || description.length > 5000) {
+      return res.status(400).json({ success: false, message: "Provide a category and a description between 10 and 5,000 characters." });
+    }
+    const report = await SafetyReport.create({ project: project._id, reporter: req.user._id, category, description });
+    await logProject(project, req.user, "safety_report_submitted", { reportId: report._id.toString() });
+    res.status(201).json({ success: true, report });
+  } catch (error) { next(error); }
+});
+
+router.get("/admin/safety-reports", requireRole("admin"), async (req, res, next) => {
+  try {
+    const reports = await SafetyReport.find().populate("reporter", "fullName email").populate("project", "title status").sort({ createdAt: -1 }).limit(100);
+    res.json({ success: true, reports });
+  } catch (error) { next(error); }
+});
+
+router.patch("/admin/safety-reports/:reportId", requireRole("admin"), async (req, res, next) => {
+  try {
+    if (!validId(req.params.reportId)) return res.status(400).json({ success: false, message: "Invalid report ID." });
+    const status = String(req.body.status || "");
+    const resolution = String(req.body.resolution || "").trim();
+    if (!["reviewing", "resolved", "dismissed"].includes(status) || resolution.length > 3000) {
+      return res.status(400).json({ success: false, message: "Choose a valid status and provide resolution text up to 3,000 characters." });
+    }
+    const report = await SafetyReport.findByIdAndUpdate(req.params.reportId, {
+      $set: { status, resolution, reviewedBy: req.user._id }
+    }, { new: true, runValidators: true });
+    if (!report) return res.status(404).json({ success: false, message: "Safety report not found." });
+    await Notification.create({ user: report.reporter, type: "safety_report_updated", title: "Your safety report was updated", body: status, link: "/project/" + report.project });
+    res.json({ success: true, report });
+  } catch (error) { next(error); }
+});
+
+// Field-agent operations: assignments are admin-created; only the assigned active agent can inspect.
+router.post("/admin/projects/:projectId/field-agent-assignments", requireRole("admin"), async (req, res, next) => {
+  try {
+    if (!validId(req.params.projectId) || !validId(req.body.agentId)) return res.status(400).json({ success: false, message: "Invalid project or agent ID." });
+    const [project, agent] = await Promise.all([
+      Project.findById(req.params.projectId),
+      FieldAgent.findOne({ user: req.body.agentId, active: true })
+    ]);
+    if (!project || !agent) return res.status(404).json({ success: false, message: "Project or active field agent not found." });
+    const assignment = await FieldAgentAssignment.create({
+      project: project._id, agent: agent.user, assignedBy: req.user._id,
+      note: String(req.body.note || "").trim().slice(0, 2000)
+    });
+    await Notification.create({ user: agent.user, type: "field_assignment", title: "A project inspection was assigned", body: project.title, link: "/field-agent" });
+    res.status(201).json({ success: true, assignment });
+  } catch (error) { next(error); }
+});
+
+router.get("/field-agent/assignments", requireRole("field_agent"), async (req, res, next) => {
+  try {
+    const agent = await FieldAgent.findOne({ user: req.user._id, active: true });
+    if (!agent) return res.status(403).json({ success: false, message: "Your field-agent access is not active." });
+    const assignments = await FieldAgentAssignment.find({ agent: req.user._id, status: "assigned" })
+      .populate("project", "title location status deadline").sort({ createdAt: -1 });
+    res.json({ success: true, assignments });
+  } catch (error) { next(error); }
+});
+
+router.post("/field-agent/assignments/:assignmentId/inspections", requireRole("field_agent"), async (req, res, next) => {
+  try {
+    if (!validId(req.params.assignmentId)) return res.status(400).json({ success: false, message: "Invalid assignment ID." });
+    const [agent, assignment] = await Promise.all([
+      FieldAgent.findOne({ user: req.user._id, active: true }),
+      FieldAgentAssignment.findOne({ _id: req.params.assignmentId, agent: req.user._id, status: "assigned" })
+    ]);
+    if (!agent || !assignment) return res.status(404).json({ success: false, message: "Active assignment not found." });
+    const progress = Number(req.body.progress);
+    const recommendation = String(req.body.recommendation || "");
+    const findings = String(req.body.findings || "").trim();
+    if (!Number.isInteger(progress) || progress < 0 || progress > 100 ||
+        !["approve", "follow_up", "reject"].includes(recommendation) || findings.length > 5000) {
+      return res.status(400).json({ success: false, message: "Provide progress from 0–100, a valid recommendation and findings up to 5,000 characters." });
+    }
+    const inspection = await FieldInspection.create({
+      project: assignment.project, assignment: assignment._id, agent: req.user._id,
+      progress, recommendation, findings,
+      checklist: req.body.checklist && typeof req.body.checklist === "object" ? req.body.checklist : {},
+      evidence: Array.isArray(req.body.evidence) ? req.body.evidence.filter(v => typeof v === "string").slice(0, 10) : []
+    });
+    await Notification.create({ user: assignment.assignedBy, type: "field_inspection_submitted", title: "A field inspection was submitted", body: findings.slice(0, 180), link: "/admin" });
+    res.status(201).json({ success: true, inspection });
+  } catch (error) { next(error); }
+});
+
+router.patch("/admin/field-inspections/:inspectionId/review", requireRole("admin"), async (req, res, next) => {
+  try {
+    if (!validId(req.params.inspectionId)) return res.status(400).json({ success: false, message: "Invalid inspection ID." });
+    const status = String(req.body.status || "");
+    if (!["approved", "rejected"].includes(status)) return res.status(400).json({ success: false, message: "Inspection status must be approved or rejected." });
+    const inspection = await FieldInspection.findOneAndUpdate(
+      { _id: req.params.inspectionId, status: "pending" },
+      { $set: { status, reviewedBy: req.user._id, reviewedAt: new Date() } },
+      { new: true, runValidators: true }
+    );
+    if (!inspection) return res.status(404).json({ success: false, message: "Pending inspection not found." });
+    await Notification.create({ user: inspection.agent, type: "inspection_reviewed", title: "Your inspection was reviewed", body: status, link: "/field-agent" });
+    res.json({ success: true, inspection });
   } catch (error) { next(error); }
 });
 
