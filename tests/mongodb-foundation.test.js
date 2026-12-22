@@ -332,3 +332,16 @@ test("MongoDB field-agent invitations, activation, assignment and inspection are
   assert.match(app, /fieldAgentInvite/);
   assert.match(app, /\/field-agent\/assignments/);
 });
+
+
+test("Cookie-authenticated MongoDB mutations require a same-origin CSRF double-submit token", async () => {
+  const auth = await read("../backend/middleware/auth.js");
+  const routes = await read("../backend/routes/auth.js");
+  const client = await read("../api.js");
+  assert.match(auth, /x-csrf-token/);
+  assert.match(auth, /timingSafeEqual/);
+  assert.match(routes, /kazi_csrf/);
+  assert.match(routes, /sameSite: "lax"/);
+  assert.match(client, /X-CSRF-Token/);
+  assert.match(client, /kazi_csrf/);
+});
