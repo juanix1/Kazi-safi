@@ -232,7 +232,7 @@ async function loadFundis(includeRejected) {
       avatar: f.avatarUrl ? avatarUrl(f.avatarUrl) : "", bio: f.bio || "", specialities: f.skills || [],
       years: f.experienceYears || 0, status: f.verificationStatus,
       verified: f.verificationStatus === "verified", rating: Number(f.averageRating || 0),
-      reviews: Number(f.reviewCount || 0), photos: []
+      reviews: Number(f.reviewCount || 0), photos: (f.portfolio || []).map((p, i) => ({ id: String(i), path: p.url, url: pubUrl(p.url) }))
     })).filter(f => includeRejected || f.verified);
   }
   const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status === "verified");
