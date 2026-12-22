@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: kazi-safi-mongodb-api
+    runtime: node
+    region: singapore
+    plan: free
+    branch: migration/mongodb-atlas
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: npm start
+    healthCheckPath: /api/health/ready
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_DB_NAME
+        value: kazi_safi
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: PII_ENCRYPTION_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: CLIENT_ORIGIN
+        value: https://kazi-safi-pi.vercel.app
+      - key: MPESA_ENV
+        value: sandbox
+      - key: MPESA_CONSUMER_KEY
+        sync: false
+      - key: MPESA_CONSUMER_SECRET
+        sync: false
+      - key: MPESA_SHORTCODE
+        sync: false
+      - key: MPESA_PASSKEY
+        sync: false
+      - key: MPESA_CALLBACK_URL
+        value: https://kazi-safi-mongodb-api.onrender.com/api/payments/mpesa/callback
+      - key: MPESA_TRANSACTION_TYPE
+        value: CustomerPayBillOnline
+      - key: MPESA_SANDBOX_ENABLED
+        value: "false"
+      - key: MPESA_LIVE_PAYMENTS_ENABLED
+        value: "false"
+      - key: MPESA_CUSTODY_APPROVED
+        value: "false"
