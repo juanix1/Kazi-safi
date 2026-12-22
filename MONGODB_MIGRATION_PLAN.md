@@ -46,6 +46,25 @@
 - Rewrite the browser client to use the Render API rather than Supabase SDK calls.
 - Run end-to-end acceptance tests, then switch Vercel production configuration only after explicit release approval.
 
+## Implementation progress on migration branch
+
+Completed in code (not yet deployed):
+- MongoDB connection is now mandatory at API startup; readiness reports 503 until MongoDB is connected.
+- Added User model with bcrypt password hashing, safe user serialization, account status and roles.
+- Added JWT session authentication endpoints: register, login, logout, and current-user lookup.
+- Public registration only permits client and fundi roles; admin and field-agent roles cannot be self-assigned.
+- Added marketplace models for fundi profiles, projects, quotes, milestones, messages, and M-Pesa transaction records.
+- Added project listing/creation/detail APIs, fundi quote submission, and transactional quote acceptance that creates 30/40/30 milestones.
+- Added API origin allow-list checks, security headers, and API rate limiting.
+- Added CI tests for the MongoDB foundation and backend syntax.
+
+Not yet complete:
+- Full admin/fundi/client workflows and authorization coverage.
+- M-Pesa Daraja port to Express; current Daraja code remains a Supabase Edge Function.
+- Realtime messaging, notifications, file storage replacement, and remaining feature APIs.
+- Supabase data export/import, frontend rewrite, Render deployment, and end-to-end verification.
+- CI result for this migration branch and real MongoDB Atlas integration tests.
+
 ## Current verified starting point
 
 - The frontend currently calls Supabase directly for authentication, database queries, realtime messaging, and storage.
