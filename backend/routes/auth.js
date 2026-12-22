@@ -44,7 +44,17 @@ router.post("/register", async (req, res, next) => {
     const user = new User({ fullName, email, phone, area, mpesaPhone, role: requestedRole });
     await user.setPassword(password);
     await user.save();
-    if (requestedRole === "fundi") await FundiProfile.create({ user: user._id });
+    if (requestedRole === "fundi") {
+      const specialities = Array.isArray(req.body.specialities) ? req.body.specialities.map((item) => String(item).trim()).filter(Boolean).slice(0, 40) : [];
+      await FundiProfile.create({
+        user: user._id,
+        bio: String(req.body.bio || "").trim().slice(0, 2000),
+        skills: specialities,
+        specialities,
+        serviceAreas: area ? [area] : [],
+        experienceYears: Math.max(0, Math.min(80, Number(req.body.yearsExperience) || 0))
+      });
+    }
     issueSession(user, res);
     return res.status(201).json({ success: true, user: user.toSafeJSON() });
   } catch (error) {
