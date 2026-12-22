@@ -75,7 +75,20 @@ let sb = null, session = null, me = null, myFundi = null, myAgent = null;
 let settings = { demo: false, fee: 7 };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
-const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
+async function loadSupabaseSdk() {
+  if (window.supabase) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Could not load the legacy Supabase SDK."));
+    document.head.appendChild(script);
+  });
+}
+
+const configured = () => CFG.DATA_PROVIDER === "mongodb"
+  ? Boolean(CFG.API_BASE_URL)
+  : !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
 async function db(p) { const r = await p; if (r.error) throw r.error; return r.data; }
 async function rpc(name, args) { const r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
 const niceErr = e => (e && (e.message || e.error_description)) || String(e);
@@ -1977,6 +1990,9 @@ document.addEventListener("change", e => { if (e.target && e.target.id === "cat"
 
 /* ================= start ================= */
 async function init() {
+  if (CFG.DATA_PROVIDER !== "mongodb" && configured() && !window.supabase) {
+    try { await loadSupabaseSdk(); } catch (error) { console.error("Legacy backend SDK:", error); }
+  }
   applyTheme(); applyLangBtn();
   window.addEventListener("hashchange", () => render());
 
