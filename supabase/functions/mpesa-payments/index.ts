@@ -67,8 +67,7 @@ async function settleVerifiedPayment(db: ReturnType<typeof admin>, checkoutId: s
   const { data: tx, error } = await db.from("payment_transactions")
     .select("*").eq("order_tracking_id", checkoutId).eq("provider", "mpesa").maybeSingle();
   if (error || !tx) throw new Error("Payment record was not found.");
-  if (tx.provider_status === "completed") return tx;
-
+  const alreadyCompleted = tx.provider_status === "completed";
   const code = Number(result.ResultCode);
   if (code !== 0) {
     await db.from("payment_transactions").update({
@@ -78,18 +77,22 @@ async function settleVerifiedPayment(db: ReturnType<typeof admin>, checkoutId: s
     return { ...tx, provider_status: code === 1032 ? "cancelled" : "failed" };
   }
 
-  const receipt = String(result.MpesaReceiptNumber || "");
+  const receipt = String(result.MpesaReceiptNumber || tx.confirmation_code || "");
   if (!receipt) throw new Error("Safaricom has not returned a valid M-Pesa receipt.");
   const { data: existing } = await db.from("payment_transactions")
     .select("id").eq("confirmation_code", receipt).neq("id", tx.id).maybeSingle();
   if (existing) throw new Error("This M-Pesa receipt has already been used.");
 
-  const { data: updated, error: updateError } = await db.from("payment_transactions").update({
-    provider_status: "completed", provider_status_code: 0,
-    confirmation_code: receipt, provider_payment_method: "M-Pesa",
-    raw_status: result, verified_at: new Date().toISOString(), updated_at: new Date().toISOString()
-  }).eq("id", tx.id).select().single();
-  if (updateError) throw updateError;
+  let updated = tx;
+  if (!alreadyCompleted) {
+    const { data, error: updateError } = await db.from("payment_transactions").update({
+      provider_status: "completed", provider_status_code: 0,
+      confirmation_code: receipt, provider_payment_method: "M-Pesa",
+      raw_status: result, verified_at: new Date().toISOString(), updated_at: new Date().toISOString()
+    }).eq("id", tx.id).select().single();
+    if (updateError) throw updateError;
+    updated = data;
+  }
 
   const custodyApproved = env("MPESA_CUSTODY_APPROVED") === "true";
   const { data: paymentSetting } = await db.from("app_settings").select("value")
