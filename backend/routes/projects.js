@@ -112,7 +112,7 @@ router.get("/:projectId", requireAuth, async (req, res, next) => {
       success: true,
       project: serializeProject(project),
       quotes: quotes.map(q => ({ id: q._id.toString(), fundi: q.fundi?.fullName, fundiId: q.fundi?._id?.toString(), amount: q.amount, message: q.message, estimatedDays: q.estimatedDays, status: q.status })),
-      milestones: milestones.map(m => ({ id: m._id.toString(), title: m.title, description: m.description, sequence: m.sequence, percentage: m.percentage, amount: m.amount, status: m.status }))
+      milestones: milestones.map(m => ({ id: m._id.toString(), title: m.title, description: m.description, sequence: m.sequence, percentage: m.percentage, amount: m.amount, status: m.status, approvedAt: m.approvedAt || null }))
     });
   } catch (error) { next(error); }
 });
