@@ -918,6 +918,14 @@ VIEWS.project = async r => {
 VIEWS.notifications = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/notifications");
+    const rows = result.notifications || [];
+    return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
+      (rows.length ? rows.map(n => '<div class="proj" style="' + (n.readAt ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.createdAt) + '</div><div class="actions">' +
+      (n.link ? '<a class="btn btn-ghost btn-sm" href="#' + esc(n.link) + '">Open</a>' : '') +
+      (!n.readAt ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n._id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join("") : '<p class="empty">You have no notifications yet.</p>'));
+  }
   const rows = await db(sb.from("notifications").select("*").eq("user_id", me.id).order("created_at", { ascending: false }).limit(100));
   return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
     (rows.length ? rows.map(n => '<div class="proj" style="' + (n.read_at ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.created_at) + '</div><div class="actions">' + (n.project_id ? '<a class="btn btn-ghost btn-sm" href="#/project/' + n.project_id + '">Open project</a>' : '') + (!n.read_at ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n.id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join('') : '<p class="empty">You have no notifications yet.</p>'));
@@ -1295,6 +1303,9 @@ const ACTS = {
     toast("Identity review saved."); refresh();
   },
   async markNotification(el) {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.patch("/notifications/" + el.dataset.id + "/read", {}); refresh(); return;
+    }
     await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
     refresh();
   },
