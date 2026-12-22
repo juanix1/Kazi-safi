@@ -20,7 +20,7 @@ router.get("/", async (req, res, next) => {
     res.json({ success: true, fundis: profiles.filter(p => p.user?.status === "active").map(p => ({
       id: p.user._id.toString(), fullName: p.user.fullName, avatarUrl: p.user.avatarUrl || null,
       bio: p.bio, skills: p.skills, serviceAreas: p.serviceAreas, experienceYears: p.experienceYears,
-      averageRating: p.averageRating, reviewCount: p.reviewCount, verificationStatus: p.verificationStatus
+      averageRating: p.averageRating, reviewCount: p.reviewCount, verificationStatus: p.verificationStatus, portfolio: p.portfolio
     })), page, limit, total });
   } catch (error) { next(error); }
 });
