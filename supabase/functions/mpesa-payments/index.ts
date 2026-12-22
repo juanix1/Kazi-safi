@@ -69,6 +69,7 @@ async function settleVerifiedPayment(db: ReturnType<typeof admin>, checkoutId: s
   if (error || !tx) throw new Error("Payment record was not found.");
   const alreadyCompleted = tx.provider_status === "completed";
   const code = Number(result.ResultCode);
+  if (alreadyCompleted && code !== 0) return tx;
   if (code !== 0) {
     await db.from("payment_transactions").update({
       provider_status: code === 1032 ? "cancelled" : "failed",
@@ -115,7 +116,7 @@ async function settleVerifiedPayment(db: ReturnType<typeof admin>, checkoutId: s
     await db.from("milestones").update({ status: "secured", updated_at: new Date().toISOString() })
       .eq("id", milestone.id).eq("status", "unpaid");
   }
-  return updated;
+  return { ...updated, custody_confirmed: custodyApproved && paymentSetting?.value === "true" };
 }
 async function verifyAndSettle(db: ReturnType<typeof admin>, checkoutId: string) {
   const result = await querySafaricom(checkoutId);
@@ -165,10 +166,11 @@ Deno.serve(async (req) => {
       const { data: tx } = await db.from("payment_transactions").select("id,client_id,provider_status,order_tracking_id")
         .eq("order_tracking_id", checkoutId).eq("provider", "mpesa").maybeSingle();
       if (!tx || tx.client_id !== userData.user.id) return json({ error: "Payment record not found." }, 404);
-      if (tx.provider_status === "completed") return json({ status: "completed" });
+      if (tx.provider_status === "completed") return json({ status: "completed", custodyConfirmed: false });
       const result = await verifyAndSettle(db, checkoutId);
       return json({ status: result.provider_status === "completed" ? "completed" :
-        result.provider_status === "failed" || result.provider_status === "cancelled" ? result.provider_status : "pending" });
+        result.provider_status === "failed" || result.provider_status === "cancelled" ? result.provider_status : "pending",
+        custodyConfirmed: Boolean(result.custody_confirmed) });
     }
 
     if (body.action !== "initiate") return json({ error: "Unknown action" }, 400);
