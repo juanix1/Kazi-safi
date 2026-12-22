@@ -128,7 +128,7 @@ router.post("/:projectId/accept-quote/:quoteId", requireAuth, requireRole("clien
       await Milestone.insertMany(amounts.map((amount, index) => ({
         project: project._id, title: names[index], sequence: index + 1,
         percentage: [30, 40, 30][index], amount,
-        status: index === 0 ? "pending_payment" : "locked"
+        status: "unpaid"
       })), { session });
       response = { projectId: project._id.toString(), quoteId: quote._id.toString(), total, milestoneAmounts: amounts };
     });
