@@ -274,7 +274,7 @@ test("MongoDB project workflows and notifications are connected to the browser U
 test("Admin fundi verification requires identity approval and profile evidence", async () => {
   const admin = await read("../backend/routes/admin.js");
   const app = await read("../app.js");
-  assert.match(admin, /identity\.status === "approved"/);
+  assert.match(admin, /FundiIdentityDocument\.findOne\(\{ fundi: user\._id, status: "approved" \}\)/);
   assert.match(admin, /currentProfile\.portfolio\.length < 1/);
   assert.match(admin, /user\.avatarUrl/);
   assert.match(app, /mongoFundiVerification/);
