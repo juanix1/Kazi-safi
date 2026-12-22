@@ -984,7 +984,14 @@ VIEWS.profile = async r => {
   let fundiBlock = "";
   let identity = null;
   if (me.role === "fundi" && myFundi && CFG.DATA_PROVIDER === "mongodb") {
-    fundiBlock = '<section class="panel" style="margin:16px 0"><h3>Identity verification</h3><p><span class="badge">Verification pending</span></p><p class="note">Secure private identity-document upload is not yet connected. Your profile remains pending until this is completed and reviewed.</p></section>' +
+    fundiBlock = '<section class="panel" style="margin:16px 0"><h3>Identity verification</h3><p><span class="badge">' + esc(myFundi.identityStatus || "not_submitted") + '</span></p>' +
+      ((myFundi.identityStatus === "approved") ? '<p class="note">Your identity documents have been approved.</p>' :
+      '<form data-form="identitySubmit"><label>Full legal name</label><input name="legal_name" required minlength="3" value="' + esc(myFundi.identityLegalName || me.full_name || "") + '">' +
+      '<label>National ID number</label><input name="id_number" required minlength="5" maxlength="30" autocomplete="off">' +
+      '<label>Front of national ID</label><input name="id_front" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>' +
+      '<label>Back of national ID</label><input name="id_back" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>' +
+      '<label class="agree"><input type="checkbox" name="identity_consent" required><span>I consent to restricted processing of my ID for identity verification and security.</span></label>' +
+      '<button class="btn btn-green" type="submit">Submit identity documents</button></form>') + '</section>' +
       '<h3 style="margin:18px 0 8px">Your work</h3><label>What do you make?</label><div class="checks" id="specs">' +
       CATS.map(c => '<label><input type="checkbox" name="spec" value="' + esc(c) + '" form="profForm" ' + ((myFundi.specialities || []).includes(c) ? "checked" : "") + '> ' + esc(c) + '</label>').join("") +
       '</div><div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="' + (myFundi.years_experience || 0) + '"></div><div></div></div><label>About your work</label><textarea name="bio" form="profForm">' + esc(myFundi.bio || "") + '</textarea><h3 style="margin:18px 0 8px">Photos of your past work</h3><p class="note">Upload up to 10 examples of your furniture work.</p><label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Choose work photos</label><input type="file" id="pf" accept="image/*" multiple hidden data-change="portfolioPhoto"><div class="pgrid" style="margin-top:10px">' + (myFundi.portfolio || []).map(p => '<div><img src="' + esc(pubUrl(p.url)) + '" alt="Past work"><button class="btn btn-red btn-sm" data-act="delPhoto" data-path="' + esc(p.url) + '">Delete</button></div>').join("") + '</div>';
