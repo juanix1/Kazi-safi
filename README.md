@@ -46,7 +46,7 @@ Never commit secrets, database URIs, private keys or `.env` files.
 ## Deployment and migration status
 
 - GitHub branch: [`migration/mongodb-atlas`](https://github.com/juanix1/Kazi-safi/tree/migration/mongodb-atlas)
-- Vercel preview: [Open migration preview](https://kazi-safi-g5m74r9ea-njia1.vercel.app)
+- Vercel preview: [Open migration preview](https://kazi-safi-git-migration-mongodb-atlas-njia1.vercel.app)
 - Render API: not yet created or deployed.
 - MongoDB Atlas connection from Render: not yet verified.
 - Supabase data export/import: not yet completed.
