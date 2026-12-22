@@ -1002,7 +1002,7 @@ VIEWS.chat = async r => {
       const log = $("chatLog"); if (!log) return;
       const list = await load();
       const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-      log.innerHTML = list.map(m => '<div class="bubble ' + (m.sender?.id === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("");
+      log.innerHTML = list.map(m => '<div class="bubble ' + (m.sender?._id?.toString() === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("");
       if (near) log.scrollTop = log.scrollHeight;
     };
     afterRender = () => { const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight; window.__ksRedraw = redraw; pollTimer = setInterval(() => redraw().catch(() => {}), 7000); };
