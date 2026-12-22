@@ -157,3 +157,11 @@ test("MongoDB project dashboard endpoint is mounted and role-scoped", async () =
   assert.match(projects, /req\.user\.role === "client"/);
   assert.match(projects, /\{ fundi: req\.user\._id \}/);
 });
+
+test("public fundi directory supports MongoDB API without changing live provider", async () => {
+  const app = await read("../app.js");
+  const config = await read("../config.js");
+  assert.match(app, /CFG\.DATA_PROVIDER === "mongodb"/);
+  assert.match(app, /KS_API\.get\("\/fundis\?limit=30"\)/);
+  assert.match(config, /DATA_PROVIDER: "supabase"/);
+});
