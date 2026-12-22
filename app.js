@@ -203,15 +203,21 @@ function compress(file, max, q) {
   });
 }
 async function upload(bucket, path, blob, contentType = "image/jpeg") {
-  if (CFG.DATA_PROVIDER === "mongodb") throw new Error("Secure file storage is not connected yet. Photo and identity uploads will be enabled before the production switch.");
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const form = new FormData(); form.append("file", blob, String(path).split("/").pop() || "upload");
+    form.append("bucket", bucket); form.append("key", path);
+    await window.KS_API.post("/files", form); return;
+  }
   const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
   if (r.error) throw r.error;
 }
-const pubUrl = path => CFG.DATA_PROVIDER === "mongodb" ? (path || "") : sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
-const avatarUrl = path => path ? (CFG.DATA_PROVIDER === "mongodb" ? path : sb.storage.from("avatars").getPublicUrl(path).data.publicUrl) : "";
+const fileUrl = path => window.KS_API.base + "/files?key=" + encodeURIComponent(path);
+const pubUrl = path => CFG.DATA_PROVIDER === "mongodb" ? fileUrl(path) : sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+const avatarUrl = path => path ? (CFG.DATA_PROVIDER === "mongodb" ? fileUrl(path) : sb.storage.from("avatars").getPublicUrl(path).data.publicUrl) : "";
 async function signedMap(paths) {
   const out = {};
   if (!paths.length) return out;
+  if (CFG.DATA_PROVIDER === "mongodb") { paths.forEach(path => { out[path] = fileUrl(path); }); return out; }
   const r = await sb.storage.from("progress").createSignedUrls(paths, 3600);
   (r.data || []).forEach(x => { if (x.signedUrl) out[x.path] = x.signedUrl; });
   return out;
@@ -223,7 +229,7 @@ async function loadFundis(includeRejected) {
     const result = await window.KS_API.get("/fundis?limit=30");
     return (result.fundis || []).map(f => ({
       id: f.id, name: f.fullName || "Fundi", area: (f.serviceAreas || [])[0] || "",
-      avatar: f.avatarUrl || "", bio: f.bio || "", specialities: f.skills || [],
+      avatar: f.avatarUrl ? avatarUrl(f.avatarUrl) : "", bio: f.bio || "", specialities: f.skills || [],
       years: f.experienceYears || 0, status: f.verificationStatus,
       verified: f.verificationStatus === "verified", rating: Number(f.averageRating || 0),
       reviews: Number(f.reviewCount || 0), photos: []
