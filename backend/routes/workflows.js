@@ -189,7 +189,7 @@ router.patch("/disputes/:disputeId/resolve", requireRole("admin"), async (req, r
     const decision = String(req.body.decision || "");
     if (!["release", "refund"].includes(decision)) return res.status(400).json({ success: false, message: "Decision must be release or refund." });
     const dispute = await Dispute.findOneAndUpdate(
-      { _id: req.params.disputeId, status: "open" },
+      { _id: req.params.disputeId, status: { $in: ["open", "reviewing"] } },
       { $set: { status: "resolved", decision, resolvedBy: req.user._id, resolvedAt: new Date() } },
       { new: true, runValidators: true }
     );
