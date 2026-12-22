@@ -734,6 +734,21 @@ VIEWS.agent = async () => {
 VIEWS.project = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    if (!/^[a-f0-9]{24}$/i.test(r.id)) return VIEWS.notfound();
+    const result = await window.KS_API.get("/projects/" + r.id);
+    const p = result.project, quotes = result.quotes || [], milestones = result.milestones || [];
+    if (!p) return page('<p class="empty">Project not found.</p>');
+    const isClient = p.client && p.client.id === me.id;
+    const quoteCards = isClient && p.status === "open" ? quotes.map(q =>
+      '<div class="proj"><h3>' + esc(q.fundi || "Fundi") + ' · ' + ksh(q.amount) + '</h3><p>' + esc(q.message || "") + '</p><button class="btn btn-green btn-sm" data-act="acceptMongoQuote" data-pid="' + p.id + '" data-qid="' + q.id + '">Accept quote</button></div>'
+    ).join("") : "";
+    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%</div></div>').join("");
+    return page('<a class="meta" href="#/projects">&larr; My projects</a><div class="panel" style="margin-top:10px"><h2>' + esc(p.title) + '</h2><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + '</div><p style="margin-top:8px">' + esc(p.description) + '</p><p class="meta">Client: ' + esc(p.client?.fullName || "Client") + (p.fundi ? ' · Fundi: ' + esc(p.fundi.fullName) : "") + '</p></div>' +
+      (quoteCards ? '<h3 style="margin:18px 0 8px">Quotes</h3>' + quoteCards : '') +
+      (msCards ? '<h3 style="margin:18px 0 8px">Milestones</h3>' + msCards : '<p class="note">Milestones appear after a quote is accepted. Payments are not enabled yet.</p>') +
+      (p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a></div>' : '');
+  }
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
