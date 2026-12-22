@@ -1611,33 +1611,6 @@ async function init() {
         Promise.all([loadMe(), loadSettings()]),
         new Promise((_, reject) => setTimeout(() => reject(new Error("Account setup is taking too long. Public browsing is still available.")), 7000))
       ]);
-      const paypalParams = new URLSearchParams(window.location.search);
-      if (paypalParams.get("paypal_return") === "1") {
-        const orderId = paypalParams.get("token");
-        if (orderId && session?.access_token) {
-          toast("Verifying your PayPal payment securely...");
-          try {
-            const { data, error } = await sb.functions.invoke("paypal-payments", {
-              body: { action: "capture-order", orderId },
-              headers: { Authorization: "Bearer " + session.access_token }
-            });
-            if (error) throw error;
-            if (!data || data.status !== "completed") throw new Error(data?.error || "PayPal payment could not be verified.");
-            window.history.replaceState({}, document.title, window.location.pathname);
-            location.hash = "#/payment-result?status=completed&provider=paypal&custody=" + (data.custodyConfirmed ? "confirmed" : "not_confirmed");
-          } catch (e) {
-            console.error("PayPal return verification:", e);
-            toast(e?.message || "PayPal verification needs administrator attention. Do not pay again.");
-            window.history.replaceState({}, document.title, window.location.pathname);
-            location.hash = "#/payment-result?status=review&provider=paypal";
-          }
-        } else {
-          toast("Sign in with the account used for this order to verify the PayPal payment.");
-        }
-      } else if (paypalParams.get("paypal_cancel") === "1") {
-        window.history.replaceState({}, document.title, window.location.pathname);
-        location.hash = "#/payment-result?status=cancelled&provider=paypal";
-      }
     } catch (e) { console.error("Kazi Safi startup:", e); }
   }
   render();
