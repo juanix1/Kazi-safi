@@ -1600,7 +1600,7 @@ const FORMS = {
     if (/(\\+?254\\d{9})|(\\b0[17]\\d{8}\\b)|\\bcash\\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
     f.reset(); if (window.__ksRedraw) await window.__ksRedraw();
   },
-  async profile(f) {  async profile(f) {
+  async profile(f) {
     const d = new FormData(f);
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
