@@ -203,11 +203,12 @@ function compress(file, max, q) {
   });
 }
 async function upload(bucket, path, blob, contentType = "image/jpeg") {
+  if (CFG.DATA_PROVIDER === "mongodb") throw new Error("Secure file storage is not connected yet. Photo and identity uploads will be enabled before the production switch.");
   const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
   if (r.error) throw r.error;
 }
-const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
-const avatarUrl = path => path ? sb.storage.from("avatars").getPublicUrl(path).data.publicUrl : "";
+const pubUrl = path => CFG.DATA_PROVIDER === "mongodb" ? (path || "") : sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+const avatarUrl = path => path ? (CFG.DATA_PROVIDER === "mongodb" ? path : sb.storage.from("avatars").getPublicUrl(path).data.publicUrl) : "";
 async function signedMap(paths) {
   const out = {};
   if (!paths.length) return out;
@@ -973,7 +974,7 @@ VIEWS.chat = async r => {
 VIEWS.profile = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  const priv = (await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {};
+  const priv = CFG.DATA_PROVIDER === "mongodb" ? { phone: me.phone || "", mpesa_number: me.mpesa_number || me.mpesaPhone || "" } : ((await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {});
   let fundiBlock = "";
   let identity = null;
   if (me.role === "fundi" && myFundi) {
