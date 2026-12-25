@@ -172,7 +172,7 @@ async function render(opts) {
   let html;
   try {
     if (!configured()) html = viewSetup();
-    else if (!window.supabase) html = page('<div class="warnbox">Could not load the app. Please check your internet connection and refresh.</div>');
+    else if (CFG.DATA_PROVIDER !== "mongodb" && !window.supabase) html = page('<div class="warnbox">Could not load the app. Please check your internet connection and refresh.</div>');
     else { const v = VIEWS[r.name] || VIEWS.notfound; html = await v(r); }
   } catch (e) {
     console.error(e);
