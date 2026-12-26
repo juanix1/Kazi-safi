@@ -8,8 +8,12 @@ export async function requireAuth(req, res, next) {
     if (!token) return res.status(401).json({ success: false, message: "Please sign in to continue." });
     if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET is not configured.");
     const payload = jwt.verify(token, process.env.JWT_SECRET, { issuer: "kazi-safi-api", audience: "kazi-safi-web" });
-    const user = await User.findById(payload.sub);
+    const user = await User.findById(payload.sub).select("+passwordChangedAt");
     if (!user || user.status !== "active") return res.status(401).json({ success: false, message: "This account is unavailable." });
+    // Revoke all existing JWT sessions after a password reset/change.
+    if (user.passwordChangedAt && payload.iat * 1000 < user.passwordChangedAt.getTime()) {
+      return res.status(401).json({ success: false, message: "Your password was changed. Please sign in again." });
+    }
     if (req.cookies?.kazi_session && !["GET", "HEAD", "OPTIONS"].includes(req.method)) {
       const cookieToken = String(req.cookies.kazi_csrf || "");
       const headerToken = String(req.headers["x-csrf-token"] || "");
