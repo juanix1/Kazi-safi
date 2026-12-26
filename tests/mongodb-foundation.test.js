@@ -406,3 +406,39 @@ test("Production API accepts the verified production domain and a separately con
   assert.match(render, /ALLOWED_ORIGINS/);
   assert.match(render, /kazi-safi-git-migration-mongodb-atlas-njia1\.vercel\.app/);
 });
+
+
+test("authentication endpoints have dedicated abuse throttles", async () => {
+  const auth = await read("../backend/routes/auth.js");
+  assert.match(auth, /router\.post\("\/login", loginLimiter/);
+  assert.match(auth, /router\.post\("\/register", registerLimiter/);
+  assert.match(auth, /router\.post\("\/forgot-password", recoveryLimiter/);
+  assert.match(auth, /router\.post\("\/reset-password", resetLimiter/);
+  assert.match(auth, /limit: 10/);
+});
+
+test("password reset invalidates JWT sessions issued before the change", async () => {
+  const model = await read("../backend/models/User.js");
+  const auth = await read("../backend/routes/auth.js");
+  const middleware = await read("../backend/middleware/auth.js");
+  assert.match(model, /passwordChangedAt/);
+  assert.match(auth, /user\.passwordChangedAt = new Date\(\)/);
+  assert.match(middleware, /payload\.iat \* 1000 < user\.passwordChangedAt\.getTime\(\)/);
+});
+
+test("production mutations require an allowed Origin except the Daraja callback", async () => {
+  const server = await read("../server.js");
+  assert.match(server, /isMpesaCallback = req\.path === "\/api\/payments\/mpesa\/callback"/);
+  assert.match(server, /!origin && !isMpesaCallback/);
+});
+
+test("Vercel serves browser security headers including CSP and HSTS", async () => {
+  const config = JSON.parse(await read("../vercel.json"));
+  const headers = config.headers.find((entry) => entry.source === "/(.*)").headers;
+  const values = Object.fromEntries(headers.map((header) => [header.key.toLowerCase(), header.value]));
+  assert.match(values["content-security-policy"], /frame-ancestors 'none'/);
+  assert.match(values["content-security-policy"], /object-src 'none'/);
+  assert.match(values["strict-transport-security"], /max-age=63072000/);
+  assert.equal(values["x-frame-options"], "DENY");
+  assert.equal(values["x-content-type-options"], "nosniff");
+});
