@@ -1,4 +1,4 @@
-/* Kazi Safi: the real app. Talks to Supabase (see backend/schema.sql). */
+/* Fundi Chap Chap: the real app. Talks to Supabase (see backend/schema.sql). */
 (function () {
 "use strict";
 
@@ -64,11 +64,43 @@ const SW = {
   "Rules and regulations": "Sheria na masharti",
   "Test mode: payments are simulated. No real money is held or moved yet.": "Hali ya majaribio: malipo ni ya kuigiza. Hakuna pesa halisi inayoshikiliwa au kuhamishwa bado."
 };
+const LANG = {
+  en: { name:"English", dir:"ltr" },
+  sw: { name:"Kiswahili", dir:"ltr" },
+  so: { name:"Somali", dir:"ltr" },
+  ar: { name:"العربية", dir:"rtl" },
+  am: { name:"አማርኛ", dir:"ltr" }
+};
+const TRANSLATIONS = {
+ sw: SW,
+ so: {
+  "Home":"Hoyga","Fundis":"Farsamayaqaanno","Rules":"Xeerarka","Log in":"Gal","Sign up":"Isdiiwaangeli","Log out":"Ka bax",
+  "Post a job":"Shaqo dheji","My projects":"Mashaariicdayda","My jobs":"Shaqooyinkayga","Job board":"Shaqooyinka","Messages":"Farriimaha","Profile":"Astaanta","Admin":"Maamule",
+  "Find a fundi":"Raadi farsamayaqaan","Find jobs":"Raadi shaqooyin","I'm a fundi":"Waxaan ahay farsamayaqaan",
+  "Create your account":"Samee akoonkaaga","Log in to your account":"Gal akoonkaaga","Email":" iimayl","Password":"Furaha sirta","Full name":"Magaca oo buuxa","Your area":"Aaggaaga","Phone number":"Lambarka telefoonka",
+  "Send":"Dir","Save":"Kaydi","Cancel":"Jooji","Verified":"La xaqiijiyey"
+ },
+ ar: {
+  "Home":"الرئيسية","Fundis":"الحرفيون","Rules":"القواعد","Log in":"تسجيل الدخول","Sign up":"إنشاء حساب","Log out":"تسجيل الخروج",
+  "Post a job":"انشر عملاً","My projects":"مشاريعي","My jobs":"أعمالي","Job board":"لوحة الوظائف","Messages":"الرسائل","Profile":"الملف الشخصي","Admin":"الإدارة",
+  "Find a fundi":"ابحث عن حرفي","Find jobs":"ابحث عن أعمال","I'm a fundi":"أنا حرفي",
+  "Create your account":"أنشئ حسابك","Log in to your account":"سجّل الدخول إلى حسابك","Email":"البريد الإلكتروني","Password":"كلمة المرور","Full name":"الاسم الكامل","Your area":"منطقتك","Phone number":"رقم الهاتف",
+  "Send":"إرسال","Save":"حفظ","Cancel":"إلغاء","Verified":"تم التحقق"
+ },
+ am: {
+  "Home":"መነሻ","Fundis":"ባለሙያዎች","Rules":"ደንቦች","Log in":"ግባ","Sign up":"ይመዝገቡ","Log out":"ውጣ",
+  "Post a job":"ሥራ ይለጥፉ","My projects":"ፕሮጀክቶቼ","My jobs":"ሥራዎቼ","Job board":"የሥራ ማስታወቂያ","Messages":"መልዕክቶች","Profile":"መገለጫ","Admin":"አስተዳዳሪ",
+  "Find a fundi":"ባለሙያ ይፈልጉ","Find jobs":"ሥራ ይፈልጉ","I'm a fundi":"እኔ ባለሙያ ነኝ",
+  "Create your account":"መለያዎን ይፍጠሩ","Log in to your account":"ወደ መለያዎ ይግቡ","Email":"ኢሜይል","Password":"የይለፍ ቃል","Full name":"ሙሉ ስም","Your area":"አካባቢዎ","Phone number":"ስልክ ቁጥር",
+  "Send":"ላክ","Save":"አስቀምጥ","Cancel":"ሰርዝ","Verified":"ተረጋግጧል"
+ }
+};
 let lang = lsGet("ks_lang", "en");
-const t = s => (lang === "sw" && SW[s]) || s;
+if (!LANG[lang]) lang = "en";
+const t = s => (TRANSLATIONS[lang] && TRANSLATIONS[lang][s]) || s;
 let theme = lsGet("ks_theme", (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
 function applyTheme() { document.documentElement.setAttribute("data-theme", theme); $("themeBtn").textContent = theme === "dark" ? "Light" : "Dark"; }
-function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").textContent = lang === "en" ? "SW" : "EN"; }
+function applyLangBtn() { document.documentElement.lang = lang; document.documentElement.dir = LANG[lang].dir; const el = $("langSelect"); if (el) el.value = lang; }
 
 /* ================= state ================= */
 let sb = null, session = null, me = null, myFundi = null, myAgent = null;
@@ -1899,7 +1931,7 @@ const FORMS = {
 };
 
 /* ================= file inputs and selects ================= */
-const CHANGES = {
+const CHANGES = {\n  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); refresh(); },
   est() { estimate(); },
   async progressPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
