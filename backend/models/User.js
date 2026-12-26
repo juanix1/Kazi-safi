@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema({
   area: { type: String, trim: true, maxlength: 100, default: "" },
   mpesaPhone: { type: String, trim: true, maxlength: 20, default: "" },
   passwordHash: { type: String, required: true, select: false },
+  passwordChangedAt: { type: Date, default: null, select: false },
   role: { type: String, enum: ["client", "fundi", "field_agent", "admin"], default: "client", index: true },
   status: { type: String, enum: ["active", "suspended", "pending"], default: "active", index: true },
   avatarUrl: { type: String, trim: true },
