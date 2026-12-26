@@ -1,4 +1,5 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import User from "../models/User.js";
@@ -6,6 +7,13 @@ import { FundiProfile } from "../models/Marketplace.js";
 import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
+
+// Dedicated authentication throttles sit in addition to the API-wide limiter.
+// They slow credential stuffing and automated account/reset abuse.
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "Too many sign-in attempts. Try again in 15 minutes." } });
+const registerLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "Too many account creation attempts. Try again later." } });
+const recoveryLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "Too many recovery requests. Try again later." } });
+const resetLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false, message: { success: false, message: "Too many password reset attempts. Try again later." } });
 const COOKIE_NAME = "kazi_session";
 const isProduction = process.env.NODE_ENV === "production";
 const cookieOptions = {
@@ -31,7 +39,7 @@ function issueSession(user, res) {
   res.cookie("kazi_csrf", crypto.randomBytes(32).toString("hex"), csrfOptions);
 }
 
-router.post("/register", async (req, res, next) => {
+router.post("/register", registerLimiter, async (req, res, next) => {
   try {
     const fullName = String(req.body.fullName || "").trim();
     const email = String(req.body.email || "").trim().toLowerCase();
@@ -66,7 +74,7 @@ router.post("/register", async (req, res, next) => {
   }
 });
 
-router.post("/login", async (req, res, next) => {
+router.post("/login", loginLimiter, async (req, res, next) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
@@ -81,7 +89,7 @@ router.post("/login", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post("/forgot-password", async (req, res, next) => {
+router.post("/forgot-password", recoveryLimiter, async (req, res, next) => {
   try {
     if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
       return res.status(503).json({ success: false, message: "Password recovery email is not configured yet. Please contact support." });
@@ -112,7 +120,7 @@ router.post("/forgot-password", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.post("/reset-password", async (req, res, next) => {
+router.post("/reset-password", resetLimiter, async (req, res, next) => {
   try {
     const token = String(req.body.token || "");
     const password = String(req.body.password || "");
@@ -121,6 +129,7 @@ router.post("/reset-password", async (req, res, next) => {
     const user = await User.findOne({ passwordResetTokenHash: hash, passwordResetExpiresAt: { $gt: new Date() } }).select("+passwordHash +passwordResetTokenHash +passwordResetExpiresAt");
     if (!user) return res.status(400).json({ success: false, message: "This password reset link is invalid or has expired. Request a new one." });
     await user.setPassword(password);
+    user.passwordChangedAt = new Date();
     user.passwordResetTokenHash = undefined;
     user.passwordResetExpiresAt = undefined;
     await user.save();
