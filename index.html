@@ -236,13 +236,18 @@ html[dir="rtl"] body{direction:rtl}
 html[dir="rtl"] header .wrap{direction:rtl}
 html[dir="rtl"] nav{direction:rtl}
 html[dir="rtl"] .row,html[dir="rtl"] .two{direction:rtl}
+
+/* Animated Fundi Chap Chap carpenter mascot */
+.mascot-mark{display:block;flex:none;width:48px;height:48px;line-height:0;overflow:hidden;border-radius:10px;background:#fff}
+.mascot-mark img{display:block;width:48px;height:48px;object-fit:cover}
+@media(max-width:520px){.mascot-mark,.mascot-mark img{width:42px;height:42px}}
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
     <a class="logo" href="#/">
-      <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="9" rx="2" fill="#e8a317"/><rect x="4" y="11" width="16" height="4" rx="1.5" fill="#fff"/><rect x="5" y="15" width="2.5" height="7" fill="#fff"/><rect x="16.5" y="15" width="2.5" height="7" fill="#fff"/></svg>
+      <picture class="mascot-mark"><source srcset="/mascot-still.webp" media="(prefers-reduced-motion: reduce)"><img src="/mascot.gif" width="48" height="48" alt="" decoding="async" fetchpriority="high"></picture>
       <div>Fundi <span>Chap Chap</span></div>
     </a>
     <div class="tools">
