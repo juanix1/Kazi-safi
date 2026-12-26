@@ -29,8 +29,14 @@ app.use(helmet());
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   const isMutation = !["GET", "HEAD", "OPTIONS"].includes(req.method);
+  const isMpesaCallback = req.path === "/api/payments/mpesa/callback";
   if (isMutation && origin && !allowedOrigins.includes(origin)) {
     return res.status(403).json({ success: false, message: "Request origin is not allowed." });
+  }
+  // Browser mutations must carry an allow-listed Origin. The Daraja callback is
+  // the only origin-less POST exception; it is independently reconciled with Safaricom.
+  if (isMutation && process.env.NODE_ENV === "production" && !origin && !isMpesaCallback) {
+    return res.status(403).json({ success: false, message: "A valid request origin is required." });
   }
   if (origin && allowedOrigins.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
