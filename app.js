@@ -1931,7 +1931,8 @@ const FORMS = {
 };
 
 /* ================= file inputs and selects ================= */
-const CHANGES = {\n  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); refresh(); },
+const CHANGES = {
+  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); refresh(); },
   est() { estimate(); },
   async progressPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
