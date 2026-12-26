@@ -238,16 +238,34 @@ html[dir="rtl"] nav{direction:rtl}
 html[dir="rtl"] .row,html[dir="rtl"] .two{direction:rtl}
 
 /* Animated Fundi Chap Chap carpenter mascot */
-.mascot-mark{display:block;flex:none;width:48px;height:48px;line-height:0;overflow:hidden;border-radius:10px;background:#fff}
-.mascot-mark img{display:block;width:48px;height:48px;object-fit:cover}
-@media(max-width:520px){.mascot-mark,.mascot-mark img{width:42px;height:42px}}
+.mascot-mark{display:block;flex:none;width:48px;height:48px;border-radius:10px;background:#fff}
+.mascot-hammer{transform-box:fill-box;transform-origin:48% 90%;animation:mascot-hammer 1.25s ease-in-out infinite}
+@keyframes mascot-hammer{0%,12%,100%{transform:rotate(-24deg)}42%,58%{transform:rotate(22deg)}72%{transform:rotate(-10deg)}}
+@media(prefers-reduced-motion:reduce){.mascot-hammer{animation:none;transform:rotate(-10deg)}}
+@media(max-width:520px){.mascot-mark{width:42px;height:42px}}
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
     <a class="logo" href="#/">
-      <picture class="mascot-mark"><source srcset="/mascot-still.webp" media="(prefers-reduced-motion: reduce)"><img src="/mascot.gif" width="48" height="48" alt="" decoding="async" fetchpriority="high"></picture>
+      <svg class="mascot-mark" viewBox="0 0 64 64" role="img" aria-label="Animated Fundi Chap Chap carpenter mascot">
+  <rect x="4" y="49" width="56" height="9" rx="3" fill="#d99a48"/>
+  <path d="M9 53h46" stroke="#a9682e" stroke-width="1.5"/>
+  <circle cx="31" cy="27" r="13" fill="#9a5635"/>
+  <path d="M18 24c1-12 24-16 28 0l-3 3H20z" fill="#142d4e"/>
+  <path d="M16 19c2-10 27-13 31 0l-2 5H18z" fill="#f5c928" stroke="#d88b19" stroke-width="1.5"/>
+  <path d="M20 17h24" stroke="#fff1a8" stroke-width="2" stroke-linecap="round"/>
+  <path d="M26 28q2-2 4 0M35 28q2-2 4 0" stroke="#241b18" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+  <path d="M27 34q5 5 10 0" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M18 42q13-8 26 0l5 11H14z" fill="#142d4e"/>
+  <path d="M27 40l4 5 4-5" fill="#f28c28"/>
+  <g class="mascot-hammer">
+    <path d="M45 35l-2 15" stroke="#9a5a2d" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M39 33l12-2 4 4-12 3z" fill="#9aa4b1" stroke="#465364" stroke-width="1"/>
+  </g>
+  <path d="M31 48v5" stroke="#e9edf2" stroke-width="2" stroke-linecap="round"/>
+</svg>
       <div>Fundi <span>Chap Chap</span></div>
     </a>
     <div class="tools">
