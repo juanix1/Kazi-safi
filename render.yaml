@@ -4,7 +4,7 @@ services:
     runtime: node
     region: singapore
     plan: free
-    branch: migration/mongodb-atlas
+    branch: main
     buildCommand: npm install --no-audit --no-fund
     startCommand: npm start
     healthCheckPath: /api/health/ready
@@ -27,7 +27,7 @@ services:
       - key: CLIENT_ORIGIN
         value: https://kazi-safi-pi.vercel.app
       - key: ALLOWED_ORIGINS
-        value: https://kazi-safi-git-migration-mongodb-atlas-njia1.vercel.app
+        value: https://kazi-safi-pi.vercel.app
       - key: MPESA_ENV
         value: sandbox
       - key: MPESA_CONSUMER_KEY
