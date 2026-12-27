@@ -1932,7 +1932,7 @@ const FORMS = {
 
 /* ================= file inputs and selects ================= */
 const CHANGES = {
-  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); refresh(); },
+  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); if (window.FCC_I18N) window.FCC_I18N.setLanguage(lang); refresh(); },
   est() { estimate(); },
   async progressPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
