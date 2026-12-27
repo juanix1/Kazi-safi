@@ -97,7 +97,7 @@ const TRANSLATIONS = {
 };
 let lang = lsGet("ks_lang", "en");
 if (!LANG[lang]) lang = "en";
-const t = s => (TRANSLATIONS[lang] && TRANSLATIONS[lang][s]) || s;
+const t = s => { const translated = window.FCC_I18N && window.FCC_I18N.translate(s, lang); return translated && translated !== s ? translated : (TRANSLATIONS[lang] && TRANSLATIONS[lang][s]) || s; };
 let theme = lsGet("ks_theme", (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
 function applyTheme() { document.documentElement.setAttribute("data-theme", theme); $("themeBtn").textContent = theme === "dark" ? "Light" : "Dark"; }
 function applyLangBtn() { document.documentElement.lang = lang; document.documentElement.dir = LANG[lang].dir; const el = $("langSelect"); if (el) el.value = lang; }
