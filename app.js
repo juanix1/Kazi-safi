@@ -1,4 +1,4 @@
-/* Kazi Safi: the real app. Talks to Supabase (see backend/schema.sql). */
+/* Fundi Chap Chap: the real app. Talks to Supabase (see backend/schema.sql). */
 (function () {
 "use strict";
 
@@ -64,24 +64,76 @@ const SW = {
   "Rules and regulations": "Sheria na masharti",
   "Test mode: payments are simulated. No real money is held or moved yet.": "Hali ya majaribio: malipo ni ya kuigiza. Hakuna pesa halisi inayoshikiliwa au kuhamishwa bado."
 };
+const LANG = {
+  en: { name:"English", dir:"ltr" },
+  sw: { name:"Kiswahili", dir:"ltr" },
+  so: { name:"Somali", dir:"ltr" },
+  ar: { name:"العربية", dir:"rtl" },
+  am: { name:"አማርኛ", dir:"ltr" }
+};
+const TRANSLATIONS = {
+ sw: SW,
+ so: {
+  "Home":"Hoyga","Fundis":"Farsamayaqaanno","Rules":"Xeerarka","Log in":"Gal","Sign up":"Isdiiwaangeli","Log out":"Ka bax",
+  "Post a job":"Shaqo dheji","My projects":"Mashaariicdayda","My jobs":"Shaqooyinkayga","Job board":"Shaqooyinka","Messages":"Farriimaha","Profile":"Astaanta","Admin":"Maamule",
+  "Find a fundi":"Raadi farsamayaqaan","Find jobs":"Raadi shaqooyin","I'm a fundi":"Waxaan ahay farsamayaqaan",
+  "Create your account":"Samee akoonkaaga","Log in to your account":"Gal akoonkaaga","Email":" iimayl","Password":"Furaha sirta","Full name":"Magaca oo buuxa","Your area":"Aaggaaga","Phone number":"Lambarka telefoonka",
+  "Send":"Dir","Save":"Kaydi","Cancel":"Jooji","Verified":"La xaqiijiyey"
+ },
+ ar: {
+  "Home":"الرئيسية","Fundis":"الحرفيون","Rules":"القواعد","Log in":"تسجيل الدخول","Sign up":"إنشاء حساب","Log out":"تسجيل الخروج",
+  "Post a job":"انشر عملاً","My projects":"مشاريعي","My jobs":"أعمالي","Job board":"لوحة الوظائف","Messages":"الرسائل","Profile":"الملف الشخصي","Admin":"الإدارة",
+  "Find a fundi":"ابحث عن حرفي","Find jobs":"ابحث عن أعمال","I'm a fundi":"أنا حرفي",
+  "Create your account":"أنشئ حسابك","Log in to your account":"سجّل الدخول إلى حسابك","Email":"البريد الإلكتروني","Password":"كلمة المرور","Full name":"الاسم الكامل","Your area":"منطقتك","Phone number":"رقم الهاتف",
+  "Send":"إرسال","Save":"حفظ","Cancel":"إلغاء","Verified":"تم التحقق"
+ },
+ am: {
+  "Home":"መነሻ","Fundis":"ባለሙያዎች","Rules":"ደንቦች","Log in":"ግባ","Sign up":"ይመዝገቡ","Log out":"ውጣ",
+  "Post a job":"ሥራ ይለጥፉ","My projects":"ፕሮጀክቶቼ","My jobs":"ሥራዎቼ","Job board":"የሥራ ማስታወቂያ","Messages":"መልዕክቶች","Profile":"መገለጫ","Admin":"አስተዳዳሪ",
+  "Find a fundi":"ባለሙያ ይፈልጉ","Find jobs":"ሥራ ይፈልጉ","I'm a fundi":"እኔ ባለሙያ ነኝ",
+  "Create your account":"መለያዎን ይፍጠሩ","Log in to your account":"ወደ መለያዎ ይግቡ","Email":"ኢሜይል","Password":"የይለፍ ቃል","Full name":"ሙሉ ስም","Your area":"አካባቢዎ","Phone number":"ስልክ ቁጥር",
+  "Send":"ላክ","Save":"አስቀምጥ","Cancel":"ሰርዝ","Verified":"ተረጋግጧል"
+ }
+};
 let lang = lsGet("ks_lang", "en");
-const t = s => (lang === "sw" && SW[s]) || s;
+if (!LANG[lang]) lang = "en";
+const t = s => { const translated = window.FCC_I18N && window.FCC_I18N.translate(s, lang); return translated && translated !== s ? translated : (TRANSLATIONS[lang] && TRANSLATIONS[lang][s]) || s; };
 let theme = lsGet("ks_theme", (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light");
 function applyTheme() { document.documentElement.setAttribute("data-theme", theme); $("themeBtn").textContent = theme === "dark" ? "Light" : "Dark"; }
-function applyLangBtn() { document.documentElement.lang = lang; $("langBtn").textContent = lang === "en" ? "SW" : "EN"; }
+function applyLangBtn() { document.documentElement.lang = lang; document.documentElement.dir = LANG[lang].dir; const el = $("langSelect"); if (el) el.value = lang; }
 
 /* ================= state ================= */
 let sb = null, session = null, me = null, myFundi = null, myAgent = null;
 let settings = { demo: false, fee: 7 };
 let renderId = 0, keepScroll = false, afterRender = null, pollTimer = null, chan = null;
 
-const configured = () => !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
+async function loadSupabaseSdk() {
+  if (window.supabase) return;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Could not load the legacy Supabase SDK."));
+    document.head.appendChild(script);
+  });
+}
+
+const configured = () => CFG.DATA_PROVIDER === "mongodb"
+  ? Boolean(CFG.API_BASE_URL)
+  : !!(CFG.SUPABASE_URL && /^https:\/\//.test(CFG.SUPABASE_URL) && CFG.SUPABASE_ANON_KEY && !/PASTE/i.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY));
 async function db(p) { const r = await p; if (r.error) throw r.error; return r.data; }
 async function rpc(name, args) { const r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
 const niceErr = e => (e && (e.message || e.error_description)) || String(e);
 
 async function loadMe() {
   if (!session) { me = null; myFundi = null; myAgent = null; return; }
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/profile/me");
+    const p = result.profile || {};
+    me = { ...p, id: p.id, full_name: p.fullName, avatar_path: p.avatarUrl, mpesa_number: p.mpesaPhone };
+    myFundi = p.fundi ? { ...p.fundi, specialities: p.fundi.skills || [], years_experience: p.fundi.experienceYears || 0, status: p.fundi.verificationStatus } : null;
+    myAgent = p.agent ? { ...p.agent, user_id: p.id, active: Boolean(p.agent.active) } : null; return;
+  }
   const p = await sb.from("profiles").select("*").eq("id", session.user.id).maybeSingle();
   me = p.data || null; myFundi = null; myAgent = null;
   if (me && me.role === "fundi") { const f = await sb.from("fundi_profiles").select("*").eq("id", me.id).maybeSingle(); myFundi = f.data || null; }
@@ -138,7 +190,12 @@ async function render(opts) {
   keepScroll = !!(opts && opts.keep);
   stopLive(); afterRender = null;
   const r = route();
-  if (r.name === "logout") { if (sb) await sb.auth.signOut(); location.hash = "#/"; return; }
+  if (r.name === "logout") {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/logout", {});
+    else if (sb) await sb.auth.signOut();
+    session = null; me = null; myFundi = null; myAgent = null;
+    location.hash = "#/"; return;
+  }
   if (session && me && ["client", "fundi"].includes(me.role) && !me.avatar_path && r.name !== "profile") {
     location.hash = "#/profile";
     return;
@@ -147,7 +204,7 @@ async function render(opts) {
   let html;
   try {
     if (!configured()) html = viewSetup();
-    else if (!window.supabase) html = page('<div class="warnbox">Could not load the app. Please check your internet connection and refresh.</div>');
+    else if (CFG.DATA_PROVIDER !== "mongodb" && !window.supabase) html = page('<div class="warnbox">Could not load the app. Please check your internet connection and refresh.</div>');
     else { const v = VIEWS[r.name] || VIEWS.notfound; html = await v(r); }
   } catch (e) {
     console.error(e);
@@ -190,15 +247,23 @@ function compress(file, max, q) {
     rd.readAsDataURL(file);
   });
 }
-async function upload(bucket, path, blob, contentType = "image/jpeg") {
+async function upload(bucket, path, blob, contentType = "image/jpeg", extra = {}) {
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const form = new FormData(); form.append("file", blob, String(path).split("/").pop() || "upload");
+    form.append("bucket", bucket); form.append("key", path);
+    Object.entries(extra || {}).forEach(([key, value]) => { if (value !== undefined && value !== null) form.append(key, String(value)); });
+    await window.KS_API.post("/files", form); return;
+  }
   const r = await sb.storage.from(bucket).upload(path, blob, { contentType, upsert: false });
   if (r.error) throw r.error;
 }
-const pubUrl = path => sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
-const avatarUrl = path => path ? sb.storage.from("avatars").getPublicUrl(path).data.publicUrl : "";
+const fileUrl = path => window.KS_API.base + "/files?key=" + encodeURIComponent(path);
+const pubUrl = path => CFG.DATA_PROVIDER === "mongodb" ? fileUrl(path) : sb.storage.from("portfolio").getPublicUrl(path).data.publicUrl;
+const avatarUrl = path => path ? (CFG.DATA_PROVIDER === "mongodb" ? fileUrl(path) : sb.storage.from("avatars").getPublicUrl(path).data.publicUrl) : "";
 async function signedMap(paths) {
   const out = {};
   if (!paths.length) return out;
+  if (CFG.DATA_PROVIDER === "mongodb") { paths.forEach(path => { out[path] = fileUrl(path); }); return out; }
   const r = await sb.storage.from("progress").createSignedUrls(paths, 3600);
   (r.data || []).forEach(x => { if (x.signedUrl) out[x.path] = x.signedUrl; });
   return out;
@@ -206,6 +271,16 @@ async function signedMap(paths) {
 
 /* ================= data loaders ================= */
 async function loadFundis(includeRejected) {
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/fundis?limit=30");
+    return (result.fundis || []).map(f => ({
+      id: f.id, name: f.fullName || "Fundi", area: (f.serviceAreas || [])[0] || "",
+      avatar: f.avatarUrl ? avatarUrl(f.avatarUrl) : "", bio: f.bio || "", specialities: f.skills || [],
+      years: f.experienceYears || 0, status: f.verificationStatus,
+      verified: f.verificationStatus === "verified", rating: Number(f.averageRating || 0),
+      reviews: Number(f.reviewCount || 0), photos: (f.portfolio || []).map((p, i) => ({ id: String(i), path: p.url, url: pubUrl(p.url) }))
+    })).filter(f => includeRejected || f.verified);
+  }
   const fp = (await db(sb.from("fundi_profiles").select("*"))).filter(f => includeRejected || f.status === "verified");
   if (!fp.length) return [];
   const ids = fp.map(f => f.id);
@@ -433,10 +508,12 @@ VIEWS.forgot = async () => page(`<div class="panel" style="max-width:440px;margi
   <p class="sub">We will email you a link to choose a new password.</p>
   <form data-form="forgot"><label for="em">${t("Email")}</label><input id="em" name="email" type="email" required>
   <div style="margin-top:14px"><button class="btn btn-green" type="submit">Send link</button></div></form></div>`);
-VIEWS.reset = async () => {
-  if (!session) return loginPrompt("Open the link from your email to reset your password.");
+VIEWS.reset = async r => {
+  const token = r.query.get("token") || "";
+  if (CFG.DATA_PROVIDER === "mongodb" && !token) return page('<div class="warnbox">This reset link is missing or invalid. Request a new password reset email.</div><a href="#/forgot">Request a new link</a>');
+  if (CFG.DATA_PROVIDER !== "mongodb" && !session) return loginPrompt("Open the link from your email to reset your password.");
   return page(`<div class="panel" style="max-width:440px;margin:0 auto"><h2>Choose a new password</h2>
-  <form data-form="reset"><label for="pw">New password (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+  <form data-form="reset"><input type="hidden" name="token" value="${esc(token)}"><label for="pw">New password (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
   <div style="margin-top:14px"><button class="btn btn-green" type="submit">${t("Save")}</button></div></form></div>`);
 };
 VIEWS.signup = async r => {
@@ -449,7 +526,7 @@ VIEWS.signup = async r => {
     <form data-form="signup"><input type="hidden" name="role" id="roleIn" value="${as}">
       <label for="fn">${t("Full name")}</label><input id="fn" name="full_name" required minlength="2" autocomplete="name">
       <label for="em">${t("Email")}</label><input id="em" name="email" type="email" required autocomplete="email">
-      <label for="pw">${t("Password")} (at least 8 characters)</label><input id="pw" name="password" type="password" minlength="8" required autocomplete="new-password">
+      <label for="pw">${t("Password")} (at least 10 characters)</label><input id="pw" name="password" type="password" minlength="10" required autocomplete="new-password">
       <div class="row"><div><label for="ph">${t("Phone number")} (M-Pesa)</label><input id="ph" name="phone" inputmode="tel" placeholder="07XX XXX XXX" required></div>
       <div><label for="ar">${t("Your area")}</label><input id="ar" name="area" list="areas" required placeholder="e.g. Kikuyu"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
@@ -517,11 +594,11 @@ VIEWS.fundis = async () => {
 };
 
 VIEWS.fundi = async r => {
-  if (!UUID.test(r.id)) return VIEWS.notfound();
+  if (!(CFG.DATA_PROVIDER === "mongodb" ? /^[a-f0-9]{24}$/i.test(r.id) : UUID.test(r.id))) return VIEWS.notfound();
   const all = await loadFundis(false);
   const f = all.find(x => x.id === r.id);
   if (!f) return page('<p class="empty">Fundi not found.</p>');
-  const revs = await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
+  const revs = CFG.DATA_PROVIDER === "mongodb" ? ((await window.KS_API.get("/fundis/" + f.id + "/reviews")).reviews || []) : await db(sb.from("reviews").select("rating,body,created_at").eq("fundi_id", f.id).order("created_at", { ascending: false }).limit(20));
   const canHire = !me || me.role === "client";
   return page(`<a class="meta" href="#/fundis">&larr; All fundis</a>
     <div class="panel" style="margin-top:10px"><div class="top"><div class="av" style="overflow:hidden">${f.avatar ? `<img src="${esc(f.avatar)}" alt="${esc(f.name)} profile photo" style="width:100%;height:100%;object-fit:cover">` : esc(initials(f.name))}</div><div><h2 style="margin:0">${esc(f.name)}</h2>
@@ -532,7 +609,7 @@ VIEWS.fundi = async r => {
       ${f.years ? `<p class="meta" style="margin-top:8px">${f.years} years experience</p>` : ""}
       <div class="actions" style="margin-top:14px">
         ${canHire ? `<a class="btn btn-green" href="${me ? "#/post?fundi=" + f.id : "#/signup?as=client"}">${t("Hire safely")}</a>` : ""}
-        ${session && me && me.id !== f.id ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : ""}</div></div>
+        ${session && me && me.id !== f.id && CFG.DATA_PROVIDER !== "mongodb" ? `<a class="btn btn-ghost" href="#/chat/${f.id}">${t("Message")}</a><button class="btn btn-ghost" type="button" data-act="openSafetyReport" data-user="${f.id}">Report safety concern</button>` : session && CFG.DATA_PROVIDER === "mongodb" ? '<span class="note">Start a project to open a secure project chat.</span>' : ""}</div></div>
     <h3 style="margin:18px 0 8px">Past work</h3>
     ${f.photos.length ? `<div class="pgrid">${f.photos.map(p => `<img src="${esc(p.url)}" alt="Work by ${esc(f.name)}" data-act="bigpic" data-src="${esc(p.url)}" style="cursor:zoom-in" loading="lazy">`).join("")}</div>` : '<p class="meta">No photos yet.</p>'}
     <h3 style="margin:18px 0 8px">Reviews</h3>
@@ -545,7 +622,7 @@ VIEWS.post = async r => {
   if (!me) return noProfile();
   if (me.role !== "client") return page('<div class="warnbox">Only clients can post jobs. Fundis can find work on the <a href="#/jobs">Job board</a>.</div>');
   const fundis = await loadFundis(false);
-  const pre = UUID.test(r.query.get("fundi") || "") ? r.query.get("fundi") : "";
+  const pre = (CFG.DATA_PROVIDER === "mongodb" ? /^[a-f0-9]{24}$/i.test(r.query.get("fundi") || "") : UUID.test(r.query.get("fundi") || "")) ? r.query.get("fundi") : "";
   const pf = fundis.find(f => f.id === pre);
   const today = new Date().toISOString().slice(0, 10);
   afterRender = () => estimate();
@@ -554,7 +631,7 @@ VIEWS.post = async r => {
     <div class="panel"><form data-form="post">
       <label for="title">What do you need?</label><input id="title" name="title" required minlength="3" maxlength="140" placeholder="e.g. 6x6 bed with headboard and 2 side tables">
       <div class="row"><div><label for="cat">Type of work or item</label><input id="cat" name="category" list="jobCategories" required maxlength="80" value="${esc(pf && pf.specialities[0] ? pf.specialities[0] : "")}" placeholder="Choose a suggestion or type your own (e.g. dining table)"><datalist id="jobCategories">${CATS.map(c => `<option value="${esc(c)}">`).join("")}</datalist><p class="note">You can select a suggestion or type any item you need. Your own category is welcome.</p></div>
-      <div><label for="fsel">Who should build it?</label><select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>${fundis.map(f => `<option value="${f.id}" ${f.id === pre ? "selected" : ""}>${esc(f.name)} (${esc(f.area)})</option>`).join("")}</select></div></div>
+      <div><label for="fsel">Who should build it?</label>${CFG.DATA_PROVIDER === "mongodb" ? '<select id="fsel" name="fundi"><option value="">Let verified fundis send me quotes</option></select><p class="note">For a fair and auditable project, fundis submit a quote before you choose who to hire.</p>' : '<select id="fsel" name="fundi"><option value="">Let fundis send me quotes (recommended)</option>' + fundis.map(f => '<option value="' + f.id + '" ' + (f.id === pre ? "selected" : "") + '>' + esc(f.name) + ' (' + esc(f.area) + ')</option>').join("") + '</select>'}</div></div>
       <div class="row"><div><label for="area">${t("Your area")}</label><input id="area" name="area" list="areas" required value="${esc(me.area || "")}"></div>
       <div><label for="budget">Budget (KSh)</label><input id="budget" name="budget" type="number" min="1000" step="500" required placeholder="e.g. 45000"></div></div>
       <datalist id="areas">${AREAS.map(a => `<option value="${a}">`).join("")}</datalist>
@@ -574,7 +651,7 @@ VIEWS.post = async r => {
         <div><label>Wood</label><select id="eWood" data-change="est"><option value="0.85">Pine</option><option value="1" selected>Cypress</option><option value="1.25">Mvule</option><option value="1.5">Mahogany</option></select></div></div>
         <div class="row"><div><label>Finish</label><select id="eFin" data-change="est"><option value="1">Basic varnish</option><option value="1.2" selected>Premium polish</option></select></div><div></div></div>
         <p class="note">Rough range for the chosen type of work: <b id="eOut"></b> <button type="button" class="btn btn-ghost btn-sm" data-act="useEst">Use this budget</button></p></details>
-      <div class="safe-bar" style="margin-top:14px">Your money is only paid in 3 milestones (30% / 40% / 30%) and each one is released only after you approve. Money paid outside the app is not protected.</div>
+      <div class="safe-bar" style="margin-top:14px">${CFG.DATA_PROVIDER === "mongodb" ? "Milestones are tracked in 30% / 40% / 30% stages. M-Pesa collections and payouts are currently disabled until safeguarded custody is approved. Do not send money outside the verified app flow." : "Your money is only paid in 3 milestones (30% / 40% / 30%) and each one is released only after you approve. Money paid outside the app is not protected."}</div>
       <div style="margin-top:8px"><button class="btn btn-green" type="submit">${t("Post project")}</button></div>
     </form></div>`);
 };
@@ -591,6 +668,22 @@ VIEWS.jobs = async r => {
   if (!session) return loginPrompt("Log in as a fundi to see open jobs.");
   if (!me) return noProfile();
   if (me.role !== "fundi" || !myFundi || myFundi.status !== "verified") return page('<div class="warnbox">The job board is available only to verified fundis. Complete your profile and wait for Kazi Safi verification.</div>');
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const [jr, qr] = await Promise.all([window.KS_API.get("/projects?limit=30"), window.KS_API.get("/projects/quotes/mine")]);
+    const jobs = jr.projects || [], quotes = qr.quotes || [];
+    let filter = "All";
+    const draw = () => {
+      const shown = jobs.filter(j => filter === "All" || j.category === filter);
+      $("jobGrid").innerHTML = shown.map(j => {
+        const q = quotes.find(x => x.projectId === j.id);
+        return '<div class="proj"><h3>' + esc(j.title) + '</h3><div class="meta">' + esc(j.category || "") + ' · ' + esc(j.location) + ' · Budget ' + ksh(j.budget) + '</div><p>' + esc(j.description) + '</p><button class="btn btn-green btn-sm" data-act="quote" data-pid="' + j.id + '" data-budget="' + j.budget + '" data-title="' + esc(j.title) + '" data-price="' + (q ? q.amount : "") + '" data-msg="' + esc(q ? q.message : "") + '">' + (q ? "Change quote" : "Send quote") + '</button></div>';
+      }).join("") || '<p class="empty">No open jobs right now.</p>';
+      $("chips").querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c.dataset.c === filter));
+    };
+    afterRender = () => { $("chips").onclick = e => { const c=e.target.closest(".chip"); if(c){filter=c.dataset.c;draw();} }; draw(); };
+    const cats = ["All", ...new Set(jobs.map(j => j.category).filter(Boolean))];
+    return page('<h2>Job board</h2><p class="sub">Open jobs from clients. Send your best price.</p><div class="chips" id="chips">' + cats.map(c => '<button class="chip" data-c="' + esc(c) + '">' + esc(c) + '</button>').join("") + '</div><div id="jobGrid"></div>');
+  }
   const [jobs, mine] = await Promise.all([
     db(sb.from("projects").select("*").eq("status", "open").order("created_at", { ascending: false }).limit(100)),
     db(sb.from("bids").select("*").eq("fundi_id", me.id))
@@ -632,6 +725,13 @@ VIEWS.jobs = async r => {
 VIEWS.projects = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/projects/mine");
+    const projs = result.projects || [];
+    return page('<h2>' + (me.role === "client" ? t("My projects") : t("My jobs")) + '</h2><div class="actions" style="margin:8px 0 14px">' +
+      (me.role === "client" ? '<a class="btn btn-green btn-sm" href="#/post">Post a job</a>' : '<a class="btn btn-green btn-sm" href="#/jobs">Browse jobs</a>') +
+      '</div>' + (projs.length ? projs.map(p => '<div class="proj"><h3><a href="#/project/' + p.id + '">' + esc(p.title) + '</a></h3><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + '</div><p>' + esc(p.description) + '</p><a class="btn btn-ghost btn-sm" href="#/project/' + p.id + '">Open project</a></div>').join("") : '<p class="empty">No projects yet. Post your first job or send a quote on the Job board.</p>'));
+  }
   const projs = await db(sb.from("projects").select("*").or(`client_id.eq.${me.id},fundi_id.eq.${me.id}`).order("created_at", { ascending: false }));
   const ids = projs.map(p => p.id);
   const ms = ids.length ? await db(sb.from("milestones").select("*").in("project_id", ids).order("idx")) : [];
@@ -665,6 +765,15 @@ VIEWS.projects = async () => {
 /* ---------- field agent operations ---------- */
 VIEWS.agent = async () => {
   if (!session) return loginPrompt();
+  if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    if (me.role !== "field_agent" || !myAgent || !myAgent.active) return page('<div class="warnbox">This account is not an active Kazi Safi field agent.</div>');
+    const result = await window.KS_API.get("/field-agent/assignments");
+    const assignments = result.assignments || [];
+    return page('<h2>Field Agent Workspace</h2><p class="sub">Inspect assigned projects and submit factual evidence. You cannot approve payments or release money.</p><div class="warnbox">Only inspect assigned work. Obtain permission before taking photos and never photograph national IDs.</div>' +
+      (assignments.length ? assignments.map(a => '<div class="panel" style="margin-top:12px"><h3>' + esc(a.project?.title || "Assigned project") + '</h3><div class="meta">' + esc(a.project?.location || "") + ' · ' + esc(a.project?.status || "") + '</div><p class="note">' + esc(a.note || "Complete the assigned inspection and submit your observations.") + '</p>' +
+      '<form data-form="agentInspection" data-assignment="' + a._id + '"><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="follow_up">Follow-up needed</option><option value="reject">Reject — significant issues</option></select><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity" required> Fundi identity matched</label><label><input type="checkbox" name="scope" required> Work matches agreed scope</label><label><input type="checkbox" name="materials" required> Materials match agreement</label><label><input type="checkbox" name="workmanship" required> Workmanship checked</label><label><input type="checkbox" name="site" required> Site safety checked</label></div><label>Findings</label><textarea name="findings" required minlength="10" maxlength="5000"></textarea><label>Inspection photographs</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><button class="btn btn-green" type="submit">Submit inspection report</button></form></div>').join("") : '<p class="empty">No inspections are currently assigned to you.</p>'));
+  }
   if (!myAgent || !myAgent.active) return page('<div class="warnbox">This account is not an active Kazi Safi field agent. Contact an administrator if you believe this is a mistake.</div>');
   const assignments = await db(sb.from("field_agent_assignments").select("*").eq("agent_id", me.id).eq("status", "assigned").order("created_at", { ascending: false }));
   const ids = assignments.map(a => a.project_id);
@@ -682,11 +791,10 @@ VIEWS.agent = async () => {
     const delivered = pms.filter(x => x.status === "delivered");
     const reports = inspections.filter(x => x.assignment_id === a.id);
     h += '<div class="panel" style="margin-top:12px"><h3>'+esc(p.title || "Assigned project")+'</h3><div class="meta">'+esc(p.area || "")+' · '+ksh(p.budget || 0)+' · '+esc(p.category || "")+'</div>';
-    h += '<p class="note">'+esc(a.assignment_note || "Please inspect the completed milestone and submit a factual report.")+'</p>';
     h += reports.length ? '<h4>Previous inspection reports</h4>'+reports.map(x=>'<div class="rv"><b>'+esc(x.status)+'</b> · '+esc(x.progress_percent)+'% · '+esc(x.recommendation)+'<div class="meta">'+fmtT(x.submitted_at)+' · '+esc(x.findings)+'</div></div>').join("") : "";
     if (delivered.length) {
-      h += '<form data-form="agentInspection" data-assignment="'+a.id+'" data-project="'+a.project_id+'" class="panel" style="margin-top:10px"><h4>Submit milestone inspection</h4><label>Milestone</label><select name="milestone" required>'+delivered.map(m=>'<option value="'+m.id+'">'+esc(m.label)+' · '+ksh(m.amount)+'</option>').join("")+'</select><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity" required> Fundi identity matched the assigned profile</label><label><input type="checkbox" name="scope" required> Work matches the agreed scope</label><label><input type="checkbox" name="materials" required> Materials match the agreement</label><label><input type="checkbox" name="workmanship" required> Workmanship and finish checked</label><label><input type="checkbox" name="site" required> Site condition and safety checked</label></div><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="hold">Hold — needs further review</option><option value="rework">Rework — corrections needed</option></select><label>Findings (10–2,000 characters)</label><textarea name="findings" required minlength="10" maxlength="2000" placeholder="Describe what you personally checked, what is complete and any issues."></textarea><label>Inspection photographs (at least one)</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><p class="note">Upload clear photos of the work and relevant details. Do not photograph national IDs.</p><button class="btn btn-green" type="submit">Submit inspection report</button></form>';
-    } else h += '<p class="note">No delivered milestone is waiting for inspection. The fundi must mark a milestone delivered first.</p>';
+      h += '<form data-form="agentInspection" data-assignment="'+a.id+'" data-project="'+a.project_id+'" class="panel" style="margin-top:10px"><h4>Submit milestone inspection</h4><label>Milestone</label><select name="milestone" required>'+delivered.map(m=>'<option value="'+m.id+'">'+esc(m.label)+' · '+ksh(m.amount)+'</option>').join("")+'</select><label>Verified completion (%)</label><input name="progress" type="number" min="0" max="100" value="100" required><label>Inspection checklist</label><div class="checks"><label><input type="checkbox" name="identity" required> Fundi identity matched the assigned profile</label><label><input type="checkbox" name="scope" required> Work matches the agreed scope</label><label><input type="checkbox" name="materials" required> Materials match the agreement</label><label><input type="checkbox" name="workmanship" required> Workmanship and finish checked</label><label><input type="checkbox" name="site" required> Site condition and safety checked</label></div><label>Recommendation</label><select name="recommendation"><option value="approve">Approve — work appears complete</option><option value="hold">Hold — needs further review</option><option value="rework">Rework — corrections needed</option></select><label>Findings (10–2,000 characters)</label><textarea name="findings" required minlength="10" maxlength="2000"></textarea><label>Inspection photographs</label><input type="file" name="evidence" accept="image/jpeg,image/png,image/webp" multiple required><button class="btn btn-green" type="submit">Submit inspection report</button></form>';
+    } else h += '<p class="note">No delivered milestone is waiting for inspection.</p>';
     h += '</div>';
   }
   return page(h);
@@ -696,6 +804,51 @@ VIEWS.agent = async () => {
 VIEWS.project = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    if (!/^[a-f0-9]{24}$/i.test(r.id)) return VIEWS.notfound();
+    const [result, stageResult, disputeResult, activityResult, visitResult] = await Promise.all([
+      window.KS_API.get("/projects/" + r.id),
+      window.KS_API.get("/projects/" + r.id + "/stages"),
+      window.KS_API.get("/projects/" + r.id + "/disputes"),
+      window.KS_API.get("/projects/" + r.id + "/activity"),
+      window.KS_API.get("/projects/" + r.id + "/visit-passes")
+    ]);
+    const p = result.project, quotes = result.quotes || [], milestones = result.milestones || [];
+    const stages = stageResult.stages || [], disputes = disputeResult.disputes || [], activity = activityResult.activity || [], visitPasses = visitResult.visitPasses || [];
+    if (!p) return page('<p class="empty">Project not found.</p>');
+    const isClient = p.client && p.client.id === me.id;
+    const isFundi = p.fundi && p.fundi.id === me.id;
+    const quoteCards = isClient && p.status === "open" ? quotes.map(q =>
+      '<div class="proj"><h3>' + esc(q.fundi || "Fundi") + ' · ' + ksh(q.amount) + '</h3><p>' + esc(q.message || "") + '</p><button class="btn btn-green btn-sm" data-act="acceptMongoQuote" data-pid="' + p.id + '" data-qid="' + q.id + '">Accept quote</button></div>'
+    ).join("") : "";
+    const msCards = milestones.map(m => '<div class="proj"><b>' + esc(m.title) + '</b> · ' + ksh(m.amount) + '<div class="meta">' + esc(m.status) + ' · ' + m.percentage + '%' + (m.approvedAt ? ' · Client accepted' : '') + '</div>' + (isClient && m.status === "unpaid" ? '<button class="btn btn-green btn-sm" data-act="pay" data-ms="' + m.id + '" data-amt="' + m.amount + '">Pay milestone with M-Pesa</button>' : '') + (isFundi && m.status === "secured" ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="start">Start work</button>' : '') + (isFundi && m.status === "working" ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="deliver">Mark delivered</button>' : '') + (isClient && m.status === "delivered" && !m.approvedAt ? '<button class="btn btn-green btn-sm" data-act="mongoMilestoneAction" data-pid="' + p.id + '" data-ms="' + m.id + '" data-action="accept">Accept delivery</button>' : '') + '</div>').join("");
+    const projectPhotos = (result.photos || []).map(photo => '<img src="' + esc(pubUrl(photo.key)) + '" alt="Project reference photo" loading="lazy">').join("");
+    const progressPhotos = (result.progressPhotos || []).map(photo => '<img src="' + esc(pubUrl(photo.key)) + '" alt="Work progress photo" loading="lazy">').join("");
+    const stageCards = stages.map(st => '<div class="proj"><b>' + esc(st.title) + '</b><div class="meta">Stage ' + (st.sequence + 1) + ' · ' + esc(st.status) + '</div><p>' + esc(st.description || "") + '</p><div class="actions">' +
+      (isClient && st.status === "proposed" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="approve">Approve stage</button><button class="btn btn-red btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="reject">Request changes</button>' : '') +
+      (isFundi && st.status === "approved" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="start">Start stage</button>' : '') +
+      (isFundi && st.status === "in_progress" ? '<button class="btn btn-green btn-sm" data-act="mongoStageAction" data-pid="' + p.id + '" data-stage="' + st._id + '" data-action="complete">Mark complete</button>' : '') +
+      '</div><div class="pics">' + (st.photos || []).map(photo => '<img src="' + esc(pubUrl(photo.key)) + '" alt="Stage progress photo">').join("") + '</div>' +
+      (isFundi && st.status === "in_progress" ? '<label class="btn btn-ghost btn-sm" for="stage-photo-' + st._id + '">Add progress photo</label><input type="file" id="stage-photo-' + st._id + '" accept="image/*" hidden data-change="stagePhoto" data-pid="' + p.id + '" data-stage="' + st._id + '">' : '') +
+      '</div>').join("");
+    const visitPanel = p.fundi ? '<section class="panel" style="margin-top:14px"><h3>Site visit access</h3>' + (isClient ? '<button class="btn btn-ghost btn-sm" data-act="issueMongoVisitPass" data-pid="' + p.id + '">Issue one-time visit pass</button><p class="note">Share the code and PIN with your assigned fundi through the project chat. The pass expires after 24 hours.</p>' : '') + (isFundi && visitPasses.some(v => v.status === "issued") ? '<form data-form="visitPin" data-pid="' + p.id + '" style="margin-top:10px"><label>Visit pass code</label><input name="token" required minlength="24"><label>Six-digit PIN</label><input name="pin" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required><button class="btn btn-green btn-sm" type="submit">Verify visit pass</button></form>' : '') + (visitPasses.length ? '<div class="meta" style="margin-top:8px">' + visitPasses.map(v => '<span class="badge">' + esc(v.status) + '</span> · expires ' + fmtT(v.expiresAt)).join('<br>') + '</div>' : '<p class="meta">No visit passes issued yet.</p>') + '</section>' : '';
+    const disputeCards = disputes.map(d => '<div class="disp"><b>Project dispute</b> <span class="badge">' + esc(d.status) + '</span><p>' + esc(d.reason) + '</p></div>').join("");
+    const timeline = activity.map(a => '<div class="mrow"><b>' + esc(a.action.replace(/_/g, " ")) + '</b><div class="meta">' + esc(a.actor?.fullName || "System") + ' · ' + fmtT(a.createdAt) + '</div></div>').join("");
+    const chat = p.fundi ? '<div class="panel" style="margin-top:12px"><h3>Project conversation</h3><a class="btn btn-ghost btn-sm" href="#/chat/' + (isClient ? p.fundi.id : p.client.id) + '?p=' + p.id + '">Open project chat</a><button class="btn btn-ghost btn-sm" type="button" data-act="openSafetyReport" data-project="' + p.id + '">Report safety concern</button></div>' : "";
+    const cancelButton = isClient && p.status === "open" ? '<button class="btn btn-red btn-sm" data-act="cancelMongoProject" data-id="' + p.id + '">Cancel project</button>' : "";
+    const propose = isFundi && ["hired", "in_progress"].includes(p.status) ? '<div class="panel"><h3>Propose a work stage</h3><form data-form="stageAdd" data-pid="' + p.id + '"><label>Stage title</label><input name="title" required minlength="2" maxlength="100"><label>Details</label><textarea name="description" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit stage for approval</button></form></div>' : "";
+    const disputeForm = (isClient || isFundi) && !disputes.some(d => d.status === "open") ? '<div class="panel"><h3>Raise a dispute</h3><form data-form="dispute" data-pid="' + p.id + '"><label>Explain the issue</label><textarea name="reason" required minlength="10" maxlength="3000"></textarea><button class="btn btn-red btn-sm" type="submit">Submit dispute</button></form><p class="note">A dispute records the issue for review. It does not move or refund money.</p></div>' : "";
+    const reviewForm = isClient && p.status === "completed" ? '<div class="panel"><h3>Review your fundi</h3><form data-form="review" data-pid="' + p.id + '"><label>Rating</label><select name="rating"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><label>Review</label><textarea name="body" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Submit review</button></form></div>' : "";
+    return page('<a class="meta" href="#/projects">&larr; My projects</a><div class="panel" style="margin-top:10px"><h2>' + esc(p.title) + '</h2><div class="meta">' + esc(p.category || "") + ' · ' + esc(p.location) + ' · ' + ksh(p.budget) + ' · ' + esc(p.status) + (p.deadline ? ' · Needed by ' + fmtD(p.deadline) : '') + '</div><p style="margin-top:8px">' + esc(p.description) + '</p><p class="meta">Client: ' + esc(p.client?.fullName || "Client") + (p.fundi ? ' · Fundi: ' + esc(p.fundi.fullName) : "") + '</p></div>' +
+      (projectPhotos ? '<h3 style="margin:18px 0 8px">Project reference photos</h3><div class="pics">' + projectPhotos + '</div>' : '') +
+      (progressPhotos ? '<h3 style="margin:18px 0 8px">Work progress photos</h3><div class="pics">' + progressPhotos + '</div>' : '') +
+      cancelButton +
+      (quoteCards ? '<h3 style="margin:18px 0 8px">Quotes</h3>' + quoteCards : '') +
+      (msCards ? '<h3 style="margin:18px 0 8px">Milestones</h3>' + msCards : '<p class="note">Milestones appear after a quote is accepted. Payments are not enabled yet.</p>') +
+      (stages.length ? '<h3 style="margin:18px 0 8px">Work stages</h3>' + stageCards : '') + propose +
+      visitPanel + (disputeCards ? '<h3 style="margin:18px 0 8px">Disputes</h3>' + disputeCards : '') + disputeForm + reviewForm + chat +
+      '<section class="panel" style="margin-top:14px"><h3>Project activity history</h3>' + (timeline || '<p class="meta">No activity recorded yet.</p>') + '</section>');
+  }
   if (!UUID.test(r.id)) return VIEWS.notfound();
   const p = await db(sb.from("projects").select("*").eq("id", r.id).maybeSingle());
   if (!p) return page('<p class="empty">Project not found.</p>');
@@ -851,6 +1004,14 @@ VIEWS.project = async r => {
 VIEWS.notifications = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/notifications");
+    const rows = result.notifications || [];
+    return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
+      (rows.length ? rows.map(n => '<div class="proj" style="' + (n.readAt ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.createdAt) + '</div><div class="actions">' +
+      (n.link ? '<a class="btn btn-ghost btn-sm" href="#' + esc(n.link) + '">Open</a>' : '') +
+      (!n.readAt ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n._id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join("") : '<p class="empty">You have no notifications yet.</p>'));
+  }
   const rows = await db(sb.from("notifications").select("*").eq("user_id", me.id).order("created_at", { ascending: false }).limit(100));
   return page('<h2>Notifications</h2><p class="sub">Project updates and messages that need your attention.</p>' +
     (rows.length ? rows.map(n => '<div class="proj" style="' + (n.read_at ? 'opacity:.72' : 'border-left:4px solid var(--green)') + '"><b>' + esc(n.title) + '</b><p style="margin:5px 0">' + esc(n.body) + '</p><div class="meta">' + fmtT(n.created_at) + '</div><div class="actions">' + (n.project_id ? '<a class="btn btn-ghost btn-sm" href="#/project/' + n.project_id + '">Open project</a>' : '') + (!n.read_at ? '<button class="btn btn-ghost btn-sm" data-act="markNotification" data-id="' + n.id + '">Mark as read</button>' : '<span class="meta">Read</span>') + '</div></div>').join('') : '<p class="empty">You have no notifications yet.</p>'));
@@ -864,50 +1025,71 @@ function bubbles(list) {
 VIEWS.messages = async () => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  const msgs = await db(sb.from("messages").select("*").or(`sender_id.eq.${me.id},recipient_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(300));
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const result = await window.KS_API.get("/messages/inbox");
+    const threads = result.threads || [];
+    return page('<h2>' + t("Messages") + '</h2><p class="sub">Your project conversations are saved inside Kazi Safi.</p>' +
+      (threads.length ? threads.map(x => '<a class="thread" href="#/chat/' + x.otherUserId + '?p=' + x.projectId + '"><div><b>' + esc(x.otherUserName) + ' · ' + esc(x.projectTitle) + '</b><div class="meta">' + esc(x.body.slice(0, 70)) + '</div></div><span class="meta">' + fmtT(x.createdAt) + '</span></a>').join("") : '<p class="empty">No project conversations yet. Open a project and contact its assigned fundi.</p>'));
+  }
+  const msgs = await db(sb.from("messages").select("*").or('sender_id.eq.' + me.id + ',recipient_id.eq.' + me.id).order("created_at", { ascending: false }).limit(300));
   const last = {};
   msgs.forEach(m => { const o = m.sender_id === me.id ? m.recipient_id : m.sender_id; if (!last[o]) last[o] = m; });
   const ids = Object.keys(last);
   const names = await namesFor(ids);
-  return page(`<h2>${t("Messages")}</h2><p class="sub">All your conversations are saved here, inside Kazi Safi.</p>` +
-    (ids.length ? ids.map(o => `<a class="thread" href="#/chat/${o}"><div><b>${esc(nm(names, o))}</b><div class="meta">${esc(last[o].body.slice(0, 70))}</div></div><span class="meta">${fmtT(last[o].created_at)}</span></a>`).join("")
-      : '<p class="empty">No chats yet. Open a fundi\'s profile or a project and tap Message.</p>'));
+  return page('<h2>' + t("Messages") + '</h2>' +
+    (ids.length ? ids.map(o => '<a class="thread" href="#/chat/' + o + '"><b>' + esc(nm(names, o)) + '</b><div class="meta">' + esc(last[o].body.slice(0, 70)) + '</div></a>').join("") : '<p class="empty">No chats yet.</p>'));
 };
 VIEWS.chat = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  if (!UUID.test(r.id) || r.id === me.id) return VIEWS.notfound();
-  const o = r.id, pid = UUID.test(r.query.get("p") || "") ? r.query.get("p") : "";
+  const o = r.id, pid = r.query.get("p") || "";
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    if (!/^[a-f0-9]{24}$/i.test(pid)) return page('<div class="warnbox">Open a conversation from an assigned project so messages remain linked to the correct job.</div><a href="#/projects">My projects</a>');
+    const load = async () => (await window.KS_API.get("/messages/" + pid)).messages || [];
+    const first = await load();
+    const redraw = async () => {
+      const log = $("chatLog"); if (!log) return;
+      const list = await load();
+      const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      log.innerHTML = list.map(m => '<div class="bubble ' + (m.sender?._id?.toString() === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("");
+      if (near) log.scrollTop = log.scrollHeight;
+    };
+    afterRender = () => { const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight; window.__ksRedraw = redraw; pollTimer = setInterval(() => redraw().catch(() => {}), 7000); };
+    return page('<a class="meta" href="#/project/' + pid + '">&larr; Back to project</a><h2 style="margin-top:6px">Project chat</h2><div class="safe-bar">Keep project discussions here. Never share passwords or M-Pesa PINs.</div><div class="chatlog" id="chatLog">' +
+      first.map(m => '<div class="bubble ' + (m.sender?.id === me.id ? "mine" : "") + '"><div>' + esc(m.body) + '</div><small>' + esc(m.sender?.fullName || "User") + ' · ' + fmtT(m.createdAt) + '</small></div>').join("") +
+      '</div><form class="chatform" data-form="chat" data-to="' + esc(o) + '" data-pid="' + pid + '"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="5000"><button class="btn btn-green btn-sm" type="submit">Send</button></form>');
+  }
+  if (!UUID.test(o) || o === me.id) return VIEWS.notfound();
+  const pidLegacy = UUID.test(pid) ? pid : "";
   const names = await namesFor([o]);
-  const load = () => db(sb.from("messages").select("*").or(`and(sender_id.eq.${me.id},recipient_id.eq.${o}),and(sender_id.eq.${o},recipient_id.eq.${me.id})`).order("created_at").limit(500));
+  const load = () => db(sb.from("messages").select("*").or('and(sender_id.eq.' + me.id + ',recipient_id.eq.' + o + '),and(sender_id.eq.' + o + ',recipient_id.eq.' + me.id + ')').order("created_at").limit(500));
   const first = await load();
-  const redraw = async () => {
-    const log = $("chatLog"); if (!log) return;
-    const list = await load();
-    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    log.innerHTML = bubbles(list);
-    if (near) log.scrollTop = log.scrollHeight;
-  };
-  afterRender = () => {
-    const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight;
-    window.__ksRedraw = redraw;
-    pollTimer = setInterval(() => redraw().catch(() => {}), 6000);
-    try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {}
-  };
-  return page(`<a class="meta" href="${pid ? "#/project/" + pid : "#/messages"}">&larr; Back</a><h2 style="margin-top:6px">${personChip(names, o, "")}</h2>
-    <div class="safe-bar">Chats stay in Kazi Safi and are used if there is a dispute. Phone numbers are hidden. Please do not pay outside the app.</div>
-    <div class="chatlog" id="chatLog">${bubbles(first)}</div>
-    <form class="chatform" data-form="chat" data-to="${o}" data-pid="${pid}"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">${t("Send")}</button></form>`);
+  const redraw = async () => { const log = $("chatLog"); if (!log) return; const list = await load(); log.innerHTML = bubbles(list); };
+  afterRender = () => { const log = $("chatLog"); if (log) log.scrollTop = log.scrollHeight; window.__ksRedraw = redraw; pollTimer = setInterval(() => redraw().catch(() => {}), 6000); try { chan = sb.channel("chat-" + me.id + "-" + o).on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, () => redraw().catch(() => {})).subscribe(); } catch (e) {} };
+  return page('<a class="meta" href="' + (pidLegacy ? "#/project/" + pidLegacy : "#/messages") + '">&larr; Back</a><h2 style="margin-top:6px">' + personChip(names, o, "") + '</h2><div class="chatlog" id="chatLog">' + bubbles(first) + '</div><form class="chatform" data-form="chat" data-to="' + o + '" data-pid="' + pidLegacy + '"><input name="body" placeholder="Type a message" autocomplete="off" required maxlength="2000"><button class="btn btn-green btn-sm" type="submit">Send</button></form>');
 };
 
+/* ---------- profile ---------- */
 /* ---------- profile ---------- */
 VIEWS.profile = async r => {
   if (!session) return loginPrompt();
   if (!me) return noProfile();
-  const priv = (await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {};
+  const priv = CFG.DATA_PROVIDER === "mongodb" ? { phone: me.phone || "", mpesa_number: me.mpesa_number || me.mpesaPhone || "" } : ((await db(sb.from("user_private").select("*").eq("id", me.id).maybeSingle())) || {});
   let fundiBlock = "";
   let identity = null;
-  if (me.role === "fundi" && myFundi) {
+  if (me.role === "fundi" && myFundi && CFG.DATA_PROVIDER === "mongodb") {
+    fundiBlock = '<section class="panel" style="margin:16px 0"><h3>Identity verification</h3><p><span class="badge">' + esc(myFundi.identityStatus || "not_submitted") + '</span></p>' +
+      ((myFundi.identityStatus === "approved") ? '<p class="note">Your identity documents have been approved.</p>' :
+      '<form data-form="identitySubmit"><label>Full legal name</label><input name="legal_name" required minlength="3" value="' + esc(myFundi.identityLegalName || me.full_name || "") + '">' +
+      '<label>National ID number</label><input name="id_number" required minlength="5" maxlength="30" autocomplete="off">' +
+      '<label>Front of national ID</label><input name="id_front" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>' +
+      '<label>Back of national ID</label><input name="id_back" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>' +
+      '<label class="agree"><input type="checkbox" name="identity_consent" required><span>I consent to restricted processing of my ID for identity verification and security.</span></label>' +
+      '<button class="btn btn-green" type="submit">Submit identity documents</button></form>') + '</section>' +
+      '<h3 style="margin:18px 0 8px">Your work</h3><label>What do you make?</label><div class="checks" id="specs">' +
+      CATS.map(c => '<label><input type="checkbox" name="spec" value="' + esc(c) + '" form="profForm" ' + ((myFundi.specialities || []).includes(c) ? "checked" : "") + '> ' + esc(c) + '</label>').join("") +
+      '</div><div class="row"><div><label>Years of experience</label><input name="years" form="profForm" type="number" min="0" max="60" value="' + (myFundi.years_experience || 0) + '"></div><div></div></div><label>About your work</label><textarea name="bio" form="profForm">' + esc(myFundi.bio || "") + '</textarea><h3 style="margin:18px 0 8px">Photos of your past work</h3><p class="note">Upload up to 10 examples of your furniture work.</p><label class="btn btn-ghost btn-sm" for="pf" style="display:inline-block">Choose work photos</label><input type="file" id="pf" accept="image/*" multiple hidden data-change="portfolioPhoto"><div class="pgrid" style="margin-top:10px">' + (myFundi.portfolio || []).map(p => '<div><img src="' + esc(pubUrl(p.url)) + '" alt="Past work"><button class="btn btn-red btn-sm" data-act="delPhoto" data-path="' + esc(p.url) + '">Delete</button></div>').join("") + '</div>';
+  } else if (me.role === "fundi" && myFundi) {
     const [photos, identityRows] = await Promise.all([
       db(sb.from("fundi_photos").select("*").eq("fundi_id", me.id).order("created_at", { ascending: false })),
       db(sb.from("fundi_identity_documents").select("legal_name,status,review_note,submitted_at,reviewed_at").eq("fundi_id", me.id).maybeSingle())
@@ -957,6 +1139,39 @@ VIEWS.profile = async r => {
 VIEWS.admin = async () => {
   if (!session) return loginPrompt();
   if (!me || me.role !== "admin") return page('<div class="warnbox">This page is for Kazi Safi admins only.</div>');
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    const [identityResult, fundiResult, overviewResult, userResult, agentResult, projectResult, safetyResult, inspectionResult, disputeResult] = await Promise.all([
+      window.KS_API.get("/admin/identity-documents"), window.KS_API.get("/admin/fundis"),
+      window.KS_API.get("/admin/overview"), window.KS_API.get("/admin/users?limit=30"),
+      window.KS_API.get("/admin/field-agents"), window.KS_API.get("/admin/projects?status=open"),
+      window.KS_API.get("/admin/safety-reports"), window.KS_API.get("/admin/field-inspections"), window.KS_API.get("/admin/disputes")
+    ]);
+    const docs = identityResult.documents || [], fundis = fundiResult.fundis || [];
+    const overview = overviewResult.overview || {}, users = userResult.users || [];
+    const agents = agentResult.fieldAgents || [], openProjects = projectResult.projects || [];
+    const safetyReports = safetyResult.reports || [], inspections = inspectionResult.inspections || [], disputes = disputeResult.disputes || [];
+    return page('<h2>Admin dashboard</h2><div class="stats">' +
+      [['Users', overview.users], ['Clients', overview.clients], ['Fundis', overview.fundis], ['Projects', overview.projects], ['Open jobs', overview.openProjects]].map(x => '<div class="stat"><b>' + Number(x[1] || 0) + '</b><span>' + x[0] + '</span></div>').join("") + '</div>' +
+      '<h3 style="margin:18px 0 8px">Invite a field agent</h3><div class="panel"><form data-form="fieldAgentInvite"><label>Full name</label><input name="full_name" required minlength="2"><label>Email address</label><input name="email" type="email" required><div class="row"><div><label>Phone</label><input name="phone"></div><div><label>Home/service area</label><input name="area"></div></div><label>Service areas (comma separated)</label><input name="service_areas" placeholder="Nairobi, Kiambu, Machakos"><button class="btn btn-green btn-sm" type="submit">Send field-agent invitation</button></form></div>' +
+      '<h3 style="margin:18px 0 8px">Field agents</h3>' +
+      (agents.length ? agents.map(a => '<div class="proj"><b>' + esc(a.fullName) + '</b><div class="meta">' + esc(a.email) + ' · ' + esc(a.area) + ' · ' + (a.active ? 'Active' : 'Inactive') + '</div><button class="btn btn-ghost btn-sm" data-act="mongoFieldAgentActivation" data-id="' + a.userId + '" data-active="' + (!a.active) + '">' + (a.active ? 'Deactivate' : 'Activate') + '</button></div>').join("") : '<p class="empty">No field agents invited yet.</p>') +
+      '<h3 style="margin:18px 0 8px">Assign field inspections</h3>' +
+      (agents.filter(a => a.active).length && openProjects.length ? openProjects.map(p => '<div class="proj"><b>' + esc(p.title) + '</b><div class="meta">' + esc(p.location) + ' · ' + esc(p.status) + '</div><form data-form="fieldAgentAssign" data-pid="' + p.id + '"><label>Active field agent</label><select name="agent_id" required>' + agents.filter(a => a.active).map(a => '<option value="' + a.userId + '">' + esc(a.fullName) + '</option>').join("") + '</select><label>Inspection instructions</label><textarea name="note" maxlength="2000"></textarea><button class="btn btn-green btn-sm" type="submit">Assign inspection</button></form></div>').join("") : '<p class="empty">Activate a field agent and open a project before assigning an inspection.</p>') +
+      '<h3 style="margin:18px 0 8px">Identity documents awaiting review</h3><p class="sub">Private ID files are visible only to administrators. Approving identity does not itself verify a fundi.</p>' +
+      (docs.length ? docs.map(d => '<div class="proj"><h3>' + esc(d.fundiName) + '</h3><div class="meta">' + esc(d.fundiEmail) + ' · Legal name: ' + esc(d.legalName) + ' · Submitted ' + fmtT(d.submittedAt) + '</div><div class="pics"><img src="' + esc(fileUrl(d.frontKey)) + '" alt="Front of ID"><img src="' + esc(fileUrl(d.backKey)) + '" alt="Back of ID"></div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="approved">Approve ID</button><button class="btn btn-red btn-sm" data-act="reviewMongoIdentity" data-id="' + d.id + '" data-status="rejected">Reject ID</button></div></div>').join("") : '<p class="empty">No pending identity documents.</p>') +
+      '<h3 style="margin:18px 0 8px">Fundi verification</h3>' +
+      (fundis.length ? fundis.map(f => '<div class="proj"><h3>' + esc(f.fullName) + ' <span class="badge">' + esc(f.verificationStatus) + '</span></h3><div class="meta">' + esc(f.email) + ' · ID: ' + esc(f.identityStatus) + ' · Portfolio photos: ' + f.portfolioCount + ' · Account: ' + esc(f.accountStatus) + '</div><div class="actions">' +
+        (f.verificationStatus !== "verified" ? '<button class="btn btn-green btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="verified">Verify fundi</button>' : '<span class="badge ok">Verified</span>') +
+        (f.verificationStatus !== "rejected" ? '<button class="btn btn-red btn-sm" data-act="mongoFundiVerification" data-id="' + f.userId + '" data-status="rejected">Reject</button>' : '') + '</div></div>').join("") : '<p class="empty">No fundi profiles yet.</p>') +
+      '<h3 style="margin:18px 0 8px">Pending field inspections</h3>' +
+      (inspections.length ? inspections.map(i => '<div class="proj"><b>' + esc(i.projectTitle) + ' · ' + esc(i.agentName) + '</b><div class="meta">' + esc(i.recommendation) + ' · ' + i.progress + '% · ' + fmtT(i.createdAt) + '</div><p>' + esc(i.findings) + '</p><div class="pics">' + (i.evidence || []).map(key => '<img src="' + esc(fileUrl(key)) + '" alt="Inspection evidence">').join("") + '</div><div class="actions"><button class="btn btn-green btn-sm" data-act="reviewMongoInspection" data-id="' + i.id + '" data-status="approved">Approve report</button><button class="btn btn-red btn-sm" data-act="reviewMongoInspection" data-id="' + i.id + '" data-status="rejected">Reject report</button></div></div>').join("") : '<p class="empty">No inspection reports awaiting review.</p>') +
+      '<h3 style="margin:18px 0 8px">Open disputes</h3><p class="note">Record an administrative decision only. This screen does not release or refund money.</p>' +
+      (disputes.length ? disputes.map(d => '<div class="proj"><b>' + esc(d.projectTitle) + ' · ' + esc(d.raisedBy) + '</b><div class="meta">' + esc(d.status) + ' · ' + fmtT(d.createdAt) + '</div><p>' + esc(d.reason) + '</p><div class="actions"><button class="btn btn-ghost btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="release">Record decision: release</button><button class="btn btn-red btn-sm" data-act="resolveMongoDispute" data-id="' + d.id + '" data-decision="refund">Record decision: refund</button></div></div>').join("") : '<p class="empty">No open disputes.</p>') +
+      '<h3 style="margin:18px 0 8px">Safety reports</h3>' +
+      (safetyReports.length ? safetyReports.map(r => '<div class="proj"><b>' + esc(r.category) + ' · ' + esc(r.reporter?.fullName || "User") + '</b><div class="meta">' + esc(r.status) + ' · ' + fmtT(r.createdAt) + '</div><p>' + esc(r.description) + '</p><form data-form="updateSafetyReport" data-id="' + r._id + '"><select name="status"><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option></select><textarea name="resolution" placeholder="Admin notes / resolution" required minlength="5"></textarea><button class="btn btn-green btn-sm" type="submit">Save safety report</button></form></div>').join("") : '<p class="empty">No safety reports.</p>') +
+      '<h3 style="margin:18px 0 8px">Recent accounts</h3>' + users.map(u => '<div class="thread"><div><b>' + esc(u.fullName) + '</b><div class="meta">' + esc(u.email) + ' · ' + esc(u.role) + ' · ' + esc(u.status) + '</div></div><button class="btn btn-ghost btn-sm" data-act="mongoAccountStatus" data-id="' + u.id + '" data-status="' + (u.status === "active" ? "suspended" : "active") + '">' + (u.status === "active" ? "Suspend" : "Activate") + '</button></div>').join(""));
+
+  }
   const [fundis, disputes, delivered, heldMilestones, ledger, safetyReports, auditLogs] = await Promise.all([
     loadFundis(true),
     db(sb.from("disputes").select("*").eq("status", "open").order("created_at")),
@@ -1193,7 +1408,41 @@ const ACTS = {
       '<label>What happened?</label><textarea name="details" minlength="10" maxlength="2000" required placeholder="Describe what happened and when."></textarea>' +
       '<p class="note">Do not include passwords, full ID numbers or bank details.</p><button class="btn btn-green" type="submit">Submit report</button></form>');
   },
+  async mongoAccountStatus(el) {
+    if (!confirm((el.dataset.status === "suspended" ? "Suspend" : "Activate") + " this account?")) return;
+    await window.KS_API.patch("/admin/users/" + el.dataset.id + "/status", { status: el.dataset.status });
+    toast("Account status updated."); refresh();
+  },
+  async mongoFieldAgentActivation(el) {
+    await window.KS_API.patch("/admin/field-agents/" + el.dataset.id + "/activation", { active: el.dataset.active === "true" });
+    toast("Field-agent access updated."); refresh();
+  },
+  async reviewMongoInspection(el) {
+    const reviewNote = window.prompt("Administrator review note (optional):") || "";
+    await window.KS_API.patch("/admin/field-inspections/" + el.dataset.id + "/review", { status: el.dataset.status, reviewNote });
+    toast("Inspection review saved."); refresh();
+  },
+  async resolveMongoDispute(el) {
+    if (!confirm("Record this dispute decision? This does not move funds or execute a refund.")) return;
+    await window.KS_API.patch("/disputes/" + el.dataset.id + "/resolve", { decision: el.dataset.decision });
+    toast("Dispute decision recorded. No funds were moved."); refresh();
+  },
+  async mongoFundiVerification(el) {
+    if (!confirm((el.dataset.status === "verified" ? "Verify" : "Reject") + " this fundi? Verification requires approved ID, profile photo and at least one portfolio image.")) return;
+    await window.KS_API.patch("/admin/fundis/" + el.dataset.id + "/verification", { verificationStatus: el.dataset.status });
+    toast("Fundi verification updated."); refresh();
+  },
+  async reviewMongoIdentity(el) {
+    const reviewNote = el.dataset.status === "rejected" ? window.prompt("Explain what the fundi must correct:") : "";
+    if (el.dataset.status === "rejected" && (!reviewNote || reviewNote.trim().length < 5)) return;
+    if (!confirm((el.dataset.status === "approved" ? "Approve" : "Reject") + " these identity documents?")) return;
+    await window.KS_API.patch("/admin/identity-documents/" + el.dataset.id, { status: el.dataset.status, reviewNote: reviewNote || "" });
+    toast("Identity review saved."); refresh();
+  },
   async markNotification(el) {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.patch("/notifications/" + el.dataset.id + "/read", {}); refresh(); return;
+    }
     await db(sb.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", el.dataset.id).eq("user_id", me.id));
     refresh();
   },
@@ -1208,6 +1457,7 @@ const ACTS = {
     const d = el.dataset;
     openModal(`<h3>Send your quote</h3><p class="meta">${esc(d.title)} &middot; Client budget ${ksh(d.budget)}</p>
       <form data-form="quote" data-pid="${d.pid}"><label>Your price (KSh)</label><input name="price" type="number" min="1000" step="500" required value="${esc(d.price || d.budget)}">
+      <label>Estimated completion time (days)</label><input name="days" type="number" min="1" max="365" value="14" required>
       <label>Message to the client (wood, timeline, what is included)</label><textarea name="message" required>${esc(d.msg || "")}</textarea>
       <p class="note">If the client accepts, the price is split into 3 milestones: 30% / 40% / 30%. You will be paid ${100 - settings.fee}% of each after the ${settings.fee}% Kazi Safi fee.</p>
       <div style="margin-top:12px"><button class="btn btn-green" type="submit">${t("Send quote")}</button></div></form>`);
@@ -1216,12 +1466,46 @@ const ACTS = {
     if (!confirm("Accept the quote from " + el.dataset.name + " for " + ksh(el.dataset.price) + "? By accepting, you confirm that this is the agreed price for the project details shown above. Other quotes will be declined.")) return;
     return rpc("fn_accept_bid", { p_bid: el.dataset.bid }).then(() => { toast("Quote accepted. Now pay the first milestone to start."); refresh(); });
   },
+  async issueMongoVisitPass(el) {
+    if (!confirm("Issue a one-time visit pass that expires after 24 hours?")) return;
+    const result = await window.KS_API.post("/projects/" + el.dataset.pid + "/visit-passes", {});
+    const pass = result.visitPass;
+    openModal('<h3>One-time site visit pass</h3><p>Share both details with your assigned fundi in the project chat. This pass expires ' + esc(fmtT(pass.expiresAt)) + '.</p><label>Visit pass code</label><textarea readonly rows="3">' + esc(pass.token) + '</textarea><label>Six-digit PIN</label><input readonly value="' + esc(pass.pin) + '"><p class="note">The code and PIN are shown only once. Do not share them publicly.</p>');
+    refresh();
+  },
+  async cancelMongoProject(el) {
+    if (!confirm("Cancel this open project? It cannot be cancelled here after a quote has been accepted.")) return;
+    await window.KS_API.patch("/projects/" + el.dataset.id + "/cancel", {});
+    toast("Project cancelled."); refresh();
+  },
+  async mongoMilestoneAction(el) {
+    const action = el.dataset.action;
+    const prompt = action === "accept" ? "Accept this delivered milestone? This records your approval but does not release funds or initiate a payout." : action === "start" ? "Start work on this funded milestone?" : "Mark this milestone as delivered for the client to inspect?";
+    if (!confirm(prompt)) return;
+    await window.KS_API.patch("/projects/" + el.dataset.pid + "/milestones/" + el.dataset.ms, { action });
+    toast(action === "accept" ? "Delivery accepted. No payout was made." : action === "start" ? "Work started." : "Milestone marked as delivered.");
+    refresh();
+  },
+  async mongoStageAction(el) {
+    const action = el.dataset.action;
+    if (action === "reject" && !confirm("Request changes to this proposed stage?")) return;
+    await window.KS_API.patch("/projects/" + el.dataset.pid + "/stages/" + el.dataset.stage, { action });
+    toast("Project stage updated."); refresh();
+  },
+  acceptMongoQuote(el) {
+    if (!confirm("Accept this quote? This records the agreed price and creates milestones. It does not collect or hold money.")) return;
+    return window.KS_API.post("/projects/" + el.dataset.pid + "/accept-quote/" + el.dataset.qid, {})
+      .then(() => { toast("Quote accepted. Payments are not enabled yet."); refresh(); });
+  },
   cancelProject(el) {
     if (!confirm("Cancel this project?")) return;
     return rpc("fn_cancel_project", { p_project: el.dataset.pid }).then(() => { toast("Project cancelled."); refresh(); });
   },
   async pay(el) {
     const d = el.dataset;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      openModal(`<h3>Pay with M-Pesa</h3><p class="note">Milestone amount: <b>${ksh(d.amt)}</b>. Enter the Safaricom number that should receive the STK Push. Live collections remain disabled until safeguarded custody approval is configured.</p><label for="mpesaPhone">M-Pesa phone number</label><input id="mpesaPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXX or 2547XXXXXXXX" maxlength="13"><button class="btn btn-green" style="width:100%;margin:12px 0" data-act="payMpesa" data-ms="${d.ms}" data-amt="${d.amt}">Send M-Pesa request</button><p class="note">Never share your M-Pesa PIN.</p>`); return;
+    }
     if (settings.demo) {
       openModal(`<h3>Pay ${ksh(d.amt)} <span class="badge">test mode</span></h3>
         <p class="note">This legacy demo payment is simulated and does not move real money.</p>
@@ -1241,6 +1525,11 @@ const ACTS = {
     if (!/^0[17]\\d{8}$/.test(phone) && !/^254[17]\\d{8}$/.test(phone) && !/^\\+254[17]\\d{8}$/.test(phone)) {
       throw new Error("Enter a valid Kenyan Safaricom number, e.g. 0712345678.");
     }
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      toast("Sending secure M-Pesa request...");
+      const data = await window.KS_API.post("/payments/mpesa/initiate", { milestoneId: el.dataset.ms, phone });
+      openModal(`<h3>Check your phone</h3><p class="note">An M-Pesa request for <b>${ksh(el.dataset.amt)}</b> has been sent to ${esc(phone)}. Approve it on your phone, then check the status here.</p><button class="btn btn-green" style="width:100%" data-act="checkMpesa" data-checkout="${esc(data.checkoutRequestId)}">I have approved · Check payment</button><p class="note">Do not send another payment while this request is pending.</p>`); return;
+    }
     if (!session?.access_token) throw new Error("Please sign in again before paying.");
     toast("Sending secure M-Pesa request...");
     const { data, error } = await sb.functions.invoke("mpesa-payments", {
@@ -1255,6 +1544,13 @@ const ACTS = {
       <p class="note">Do not pay again while this request is pending. Kazi Safi will only confirm payment after Safaricom verification.</p>`);
   },
   async checkMpesa(el) {
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      toast("Verifying payment with Safaricom...");
+      const data = await window.KS_API.post("/payments/mpesa/check-status", { checkoutRequestId: el.dataset.checkout });
+      if (data.status === "succeeded") { closeModal(); toast(data.custodyConfirmed ? "M-Pesa payment verified and safeguarded milestone secured." : "Payment verified, but funds are not secured by Kazi Safi. Do not start work until support confirms the safeguarded arrangement."); refresh(); return; }
+      if (data.status === "pending") { toast(data.message || "Payment is still pending. Check again shortly."); return; }
+      throw new Error("Payment status: " + data.status + ". Contact support before retrying.");
+    }
     if (!session?.access_token) throw new Error("Please sign in again before checking payment.");
     toast("Verifying payment with Safaricom...");
     const { data, error } = await sb.functions.invoke("mpesa-payments", {
@@ -1317,6 +1613,10 @@ const ACTS = {
   },
   async delPhoto(el) {
     if (!confirm("Delete this photo?")) return;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.delete("/fundis/me/portfolio?key=" + encodeURIComponent(el.dataset.path));
+      toast("Photo deleted."); refresh(); return;
+    }
     await sb.storage.from("portfolio").remove([el.dataset.path]);
     await db(sb.from("fundi_photos").delete().eq("id", el.dataset.id));
     toast("Photo deleted."); refresh();
@@ -1327,6 +1627,20 @@ const ACTS = {
 const normPhone = s => { s = String(s || "").replace(/[\s\-().]/g, ""); if (s.startsWith("+")) s = s.slice(1); if (s.startsWith("0")) s = "254" + s.slice(1); return s; };
 const validPhone = s => /^254[17]\d{8}$/.test(s);
 const FORMS = {
+  async updateSafetyReport(f) {
+    const d = new FormData(f);
+    await window.KS_API.patch("/admin/safety-reports/" + f.dataset.id, { status: String(d.get("status")), resolution: String(d.get("resolution") || "").trim() });
+    toast("Safety report updated."); refresh();
+  },
+  async fieldAgentInvite(f) {
+    const d = new FormData(f);
+    const serviceAreas = String(d.get("service_areas") || "").split(",").map(x => x.trim()).filter(Boolean);
+    await window.KS_API.post("/admin/field-agents", {
+      fullName: String(d.get("full_name") || "").trim(), email: String(d.get("email") || "").trim(),
+      phone: String(d.get("phone") || "").trim(), area: String(d.get("area") || "").trim(), serviceAreas
+    });
+    toast("Field-agent invitation sent. Activate the account after confirming their details."); refresh();
+  },
   async fieldAgentEnroll(f) {
     if (!me || me.role !== "admin") throw new Error("Admins only.");
     const d=new FormData(f);
@@ -1336,44 +1650,71 @@ const FORMS = {
   },
   async fieldAgentAssign(f) {
     if (!me || me.role !== "admin") throw new Error("Admins only.");
-    const d=new FormData(f);
+    const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/admin/projects/" + f.dataset.pid + "/field-agent-assignments", {
+        agentId: String(d.get("agent_id")), note: String(d.get("note") || "").trim()
+      });
+      toast("Field inspection assigned."); refresh(); return;
+    }
     await rpc("fn_admin_assign_field_agent",{p_project:d.get("project_id"),p_agent:d.get("agent_id"),p_note:String(d.get("note")||"").trim()});
     toast("Field agent assigned."); refresh();
   },
   async agentInspection(f) {
     if (!myAgent || !myAgent.active) throw new Error("Active field agent access required.");
-    const d=new FormData(f), files=Array.from(d.getAll("evidence")).filter(x=>x instanceof File && x.size);
+    const d = new FormData(f), files = Array.from(d.getAll("evidence")).filter(x => x instanceof File && x.size);
     if (!files.length) throw new Error("Upload at least one inspection photo.");
-    if (files.length>8) throw new Error("Upload no more than 8 photos per inspection.");
-    const project=f.dataset.project, paths=[];
-    for (let i=0;i<files.length;i++) {
-      if (!["image/jpeg","image/png","image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
-      const blob=await compress(files[i],1400,0.82);
-      const path=me.id+"/"+project+"/"+Date.now()+"-"+i+".jpg";
-      await upload("field-inspections",path,blob,"image/jpeg"); paths.push(path);
+    if (files.length > 8) throw new Error("Upload no more than 8 photos per inspection.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const evidence = [];
+      for (let i = 0; i < files.length; i++) {
+        if (!["image/jpeg", "image/png", "image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
+        const blob = await compress(files[i], 1400, 0.82);
+        const key = me.id + "/inspections/" + f.dataset.assignment + "/" + Date.now() + "-" + i + ".jpg";
+        await upload("field-inspections", key, blob, "image/jpeg"); evidence.push(key);
+      }
+      await window.KS_API.post("/field-agent/assignments/" + f.dataset.assignment + "/inspections", {
+        progress: Number(d.get("progress")), recommendation: String(d.get("recommendation")),
+        findings: String(d.get("findings") || "").trim(), evidence,
+        checklist: { identityMatched: d.has("identity"), scopeMatches: d.has("scope"), materialsMatch: d.has("materials"), workmanshipChecked: d.has("workmanship"), siteSafetyChecked: d.has("site") }
+      });
+      toast("Inspection report submitted for admin review."); refresh(); return;
     }
-    const checklist={identity_matched:d.get("identity")==="on",scope_matches:d.get("scope")==="on",materials_match:d.get("materials")==="on",workmanship_checked:d.get("workmanship")==="on",site_safety_checked:d.get("site")==="on"};
-    await rpc("fn_agent_submit_inspection",{p_assignment:f.dataset.assignment,p_milestone:d.get("milestone"),p_progress:parseInt(d.get("progress"),10),p_checklist:checklist,p_findings:String(d.get("findings")||"").trim(),p_recommendation:d.get("recommendation"),p_evidence_paths:paths});
+    const project = f.dataset.project, paths = [];
+    for (let i = 0; i < files.length; i++) {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(files[i].type)) throw new Error("Use JPG, PNG or WebP inspection photos.");
+      const blob = await compress(files[i], 1400, 0.82);
+      const path = me.id + "/" + project + "/" + Date.now() + "-" + i + ".jpg";
+      await upload("field-inspections", path, blob, "image/jpeg", { assignmentId: f.dataset.assignment }); paths.push(path);
+    }
+    const checklist = { identity_matched: d.get("identity") === "on", scope_matches: d.get("scope") === "on", materials_match: d.get("materials") === "on", workmanship_checked: d.get("workmanship") === "on", site_safety_checked: d.get("site") === "on" };
+    await rpc("fn_agent_submit_inspection", { p_assignment: f.dataset.assignment, p_milestone: d.get("milestone"), p_progress: parseInt(d.get("progress"), 10), p_checklist: checklist, p_findings: String(d.get("findings") || "").trim(), p_recommendation: d.get("recommendation"), p_evidence_paths: paths });
     toast("Inspection report submitted for admin review."); refresh();
   },
   async login(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
-    if (error) throw error;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const result = await window.KS_API.post("/auth/login", { email: String(d.get("email")).trim(), password: String(d.get("password")) });
+      session = { user: { id: result.user.id, email: result.user.email } };
+      await loadMe(); render({ keep: true });
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email: String(d.get("email")).trim(), password: String(d.get("password")) });
+      if (error) throw error;
+    }
     const next = f.dataset.next;
     setTimeout(() => { location.hash = next && next.startsWith("/") ? "#" + next : "#/"; }, 0);
   },
   async forgot(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.resetPasswordForEmail(String(d.get("email")).trim(), { redirectTo: location.href.split("#")[0] });
-    if (error) throw error;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/forgot-password", { email: String(d.get("email")).trim() });
+    else { const { error } = await sb.auth.resetPasswordForEmail(String(d.get("email")).trim(), { redirectTo: location.href.split("#")[0] }); if (error) throw error; }
     f.innerHTML = '<p>If that email has an account, a reset link is on its way. Check your inbox.</p>';
   },
   async reset(f) {
     const d = new FormData(f);
-    const { error } = await sb.auth.updateUser({ password: String(d.get("password")) });
-    if (error) throw error;
-    toast("Password updated."); location.hash = "#/";
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/auth/reset-password", { token: String(d.get("token") || ""), password: String(d.get("password")) });
+    else { const { error } = await sb.auth.updateUser({ password: String(d.get("password")) }); if (error) throw error; }
+    toast("Password updated. You can now log in."); location.hash = "#/login";
   },
   async identitySubmit(f) {
     const d = new FormData(f), front = d.get("id_front"), back = d.get("id_back");
@@ -1389,6 +1730,13 @@ const FORMS = {
     const backPath = base + "-back";
     await upload("identity-documents", frontPath, front, front.type);
     await upload("identity-documents", backPath, back, back.type);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/verification/identity", {
+        legalName: String(d.get("legal_name")).trim(), idNumber: String(d.get("id_number")).trim(),
+        frontKey: frontPath, backKey: backPath, consent: true
+      });
+      await loadMe(); toast("Identity documents submitted privately for admin review."); refresh(); return;
+    }
     await rpc("fn_submit_fundi_identity", {
       p_legal_name: String(d.get("legal_name")).trim(),
       p_id_number: String(d.get("id_number")).trim(),
@@ -1402,19 +1750,50 @@ const FORMS = {
     const d = new FormData(f), role = d.get("role") === "fundi" ? "fundi" : "client";
     const phone = normPhone(d.get("phone"));
     if (!validPhone(phone)) throw new Error("Enter a valid Kenyan phone number, e.g. 0712 345 678.");
-    let mpesa = normPhone(d.get("mpesa") || d.get("phone"));
+    const mpesa = normPhone(d.get("mpesa") || d.get("phone"));
     if (!validPhone(mpesa)) throw new Error("Enter a valid M-Pesa number.");
     const specs = d.getAll("spec");
     if (role === "fundi" && !specs.length) throw new Error("Pick at least one thing you make.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const result = await window.KS_API.post("/auth/register", {
+        fullName: String(d.get("full_name")).trim(), email: String(d.get("email")).trim(),
+        password: String(d.get("password")), role, phone, area: String(d.get("area")).trim(),
+        mpesaPhone: mpesa, specialities: specs,
+        yearsExperience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim()
+      });
+      session = { user: { id: result.user.id, email: result.user.email } };
+      await loadMe(); toast("Welcome to Kazi Safi! Your account is ready."); location.hash = "#/profile"; return;
+    }
     const meta = { role, full_name: String(d.get("full_name")).trim(), area: String(d.get("area")).trim(), phone, mpesa_number: mpesa };
     if (role === "fundi") Object.assign(meta, { specialities: specs, years_experience: Math.max(0, parseInt(d.get("years"), 10) || 0), bio: String(d.get("bio") || "").trim() });
     const { data, error } = await sb.auth.signUp({ email: String(d.get("email")).trim(), password: String(d.get("password")), options: { data: meta, emailRedirectTo: window.location.origin + "/" } });
     if (error) throw error;
     if (data.session) { setTimeout(() => { location.hash = "#/profile"; }, 0); toast("Welcome to Kazi Safi! Add your required profile photograph to continue."); }
-    else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class=\"btn btn-green\" href=\"#/login\">Log in</a>";
+    else f.parentNode.innerHTML = "<h2>Check your email</h2><p>We sent a confirmation link. Open it, then log in.</p><a class='btn btn-green' href='#/login'>Log in</a>";
   },
   async post(f) {
     if (!me || me.role !== "client") throw new Error("Only client accounts can post a project.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const d = new FormData(f), details = String(d.get("details") || "").trim();
+      const description = details.length >= 20 ? details : (details + " Project specifications to be confirmed with the selected fundi.").slice(0, 5000);
+      const result = await window.KS_API.post("/projects", {
+        title: String(d.get("title")).trim(), category: String(d.get("category") || "").trim(),
+        location: String(d.get("area") || "").trim(), budget: Number(d.get("budget")),
+        deadline: d.get("deadline") || null, description,
+        trackingLevel: d.get("tracking_level") || "standard"
+      });
+      const photos = d.getAll("project_photos").filter(file => file && file.size);
+      if (photos.length > 6) throw new Error("Choose no more than 6 project photos.");
+      for (let i = 0; i < photos.length; i++) {
+        if (!photos[i].type.startsWith("image/")) throw new Error("Project attachments must be images.");
+        const blob = await compress(photos[i], 1600, 0.82);
+        const key = me.id + "/projects/" + result.project.id + "/" + Date.now() + "-" + i + ".jpg";
+        await upload("project-photos", key, blob, "image/jpeg", { projectId: result.project.id });
+        await window.KS_API.post("/projects/" + result.project.id + "/photos", { key });
+      }
+      toast("Project posted. Fundis can now send quotes.");
+      location.hash = "#/project/" + result.project.id; return;
+    }
     if (!me.avatar_path) throw new Error("Please upload your client profile photograph in My Profile before posting a project.");
     const d = new FormData(f);
     const id = await rpc("fn_create_project", {
@@ -1437,11 +1816,22 @@ const FORMS = {
   },
   async quote(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/quotes", {
+        amount: Number(d.get("price")), message: String(d.get("message") || "").trim(),
+        estimatedDays: Math.max(1, Number(d.get("days") || 14))
+      });
+      closeModal(); toast("Quote sent."); refresh(); return;
+    }
     await rpc("fn_submit_bid", { p_project: f.dataset.pid, p_price: parseInt(d.get("price"), 10), p_message: String(d.get("message")).trim() });
     closeModal(); toast("Quote sent."); refresh();
   },
   async stageAdd(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/stages", { title: String(d.get("title")).trim(), description: String(d.get("description") || "").trim() });
+      toast("Stage proposed. The client can now review it."); refresh(); return;
+    }
     await rpc("fn_add_project_stage", { p_project: f.dataset.pid, p_title: String(d.get("title")).trim(), p_description: String(d.get("description") || "").trim() });
     toast("Stage proposed. The client can now review it."); refresh();
   },
@@ -1452,16 +1842,29 @@ const FORMS = {
   },
   async dispute(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/disputes", { reason: String(d.get("reason") || "").trim() });
+      toast("Dispute opened for administrator review. No funds were moved."); refresh(); return;
+    }
     await rpc("fn_raise_dispute", { p_milestone: f.dataset.ms, p_reason: String(d.get("reason")).trim() });
     closeModal(); toast("Dispute opened. Kazi Safi will review it."); refresh();
   },
   async safetyReport(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      if (!f.dataset.project) throw new Error("A project must be linked to this safety report.");
+      await window.KS_API.post("/projects/" + f.dataset.project + "/safety-reports", { category: String(d.get("category") || ""), description: String(d.get("details") || "").trim() });
+      closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh(); return;
+    }
     await rpc("fn_submit_safety_report", { p_reported_user: f.dataset.user, p_project: f.dataset.project || null, p_category: d.get("category"), p_details: String(d.get("details") || "").trim() });
     closeModal(); toast("Report submitted privately to the Kazi Safi admin team."); refresh();
   },
   async review(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + f.dataset.pid + "/reviews", { rating: Number(d.get("rating")), body: String(d.get("body") || "").trim() });
+      toast("Thank you for your review."); refresh(); return;
+    }
     await rpc("fn_submit_review", { p_project: f.dataset.pid, p_rating: parseInt(d.get("rating"), 10), p_body: String(d.get("body")).trim() });
     toast("Thank you for your review."); refresh();
   },
@@ -1472,6 +1875,10 @@ const FORMS = {
   },
   async visitPin(f) {
     const d = new FormData(f);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/visit-passes/check-in", { token: String(d.get("token") || "").trim(), pin: String(d.get("pin") || "").trim() });
+      toast("Visit pass verified and check-in recorded."); refresh(); return;
+    }
     const result = await rpc("fn_confirm_visit_pin", { p_project: f.dataset.pid, p_pin: String(d.get("pin") || "").trim() });
     if (!result.ok) { toast(result.message || "Visit PIN could not be verified."); return; }
     closeModal(); toast("Visit verified and recorded. You can now start the secured work."); refresh();
@@ -1479,19 +1886,38 @@ const FORMS = {
   async chat(f) {
     const d = new FormData(f), body = String(d.get("body")).trim();
     if (!body) return;
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/messages/" + f.dataset.pid, { body });
+      if (/(\\+?254\\d{9})|(\\b0[17]\\d{8}\\b)|\\bcash\\b|outside the app|whatsapp/i.test(body)) toast("Reminder: money paid outside Kazi Safi is not protected.");
+      f.reset(); if (window.__ksRedraw) await window.__ksRedraw(); return;
+    }
     const row = { sender_id: me.id, recipient_id: f.dataset.to, body };
     if (UUID.test(f.dataset.pid || "")) row.project_id = f.dataset.pid;
     await db(sb.from("messages").insert(row));
-    if (/(\+?254\d{9})|(\b0[17]\d{8}\b)|\bcash\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
-    f.reset();
-    if (window.__ksRedraw) await window.__ksRedraw();
+    if (/(\\+?254\\d{9})|(\\b0[17]\\d{8}\\b)|\\bcash\\b|outside the app|whatsapp/i.test(body)) toast("Reminder: phone numbers are hidden and money paid outside Kazi Safi is not protected.");
+    f.reset(); if (window.__ksRedraw) await window.__ksRedraw();
   },
   async profile(f) {
     const d = new FormData(f);
-    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
-    await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const phone = String(d.get("phone") || "").trim() ? normPhone(d.get("phone")) : "";
     if (phone && !validPhone(phone)) throw new Error("Enter a valid Kenyan phone number.");
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      const fundi = me.role === "fundi" ? {
+        bio: String(d.get("bio") || "").trim(), skills: d.getAll("spec"),
+        serviceAreas: [String(d.get("area") || "").trim()].filter(Boolean),
+        experienceYears: Math.max(0, parseInt(d.get("years"), 10) || 0)
+      } : undefined;
+      if (fundi && !fundi.skills.length) throw new Error("Pick at least one thing you make.");
+      const mpesaPhone = me.role === "fundi" ? normPhone(d.get("mpesa") || "") : undefined;
+      if (mpesaPhone && !validPhone(mpesaPhone)) throw new Error("Enter a valid M-Pesa number.");
+      await window.KS_API.put("/profile/me", {
+        fullName: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim(),
+        phone, ...(mpesaPhone !== undefined ? { mpesaPhone } : {}), ...(fundi ? { fundi } : {})
+      });
+      await loadMe(); toast("Saved."); refresh(); return;
+    }
+    if (["client", "fundi"].includes(me.role) && !me.avatar_path) throw new Error("Please take or upload your profile photograph before saving or using Kazi Safi.");
+    await db(sb.from("profiles").update({ full_name: String(d.get("full_name")).trim(), area: String(d.get("area") || "").trim() }).eq("id", me.id));
     const upd = { phone: phone || null };
     if (me.role === "fundi") { const mp = String(d.get("mpesa") || "").trim() ? normPhone(d.get("mpesa")) : ""; if (mp && !validPhone(mp)) throw new Error("Enter a valid M-Pesa number."); upd.mpesa_number = mp || null; }
     await db(sb.from("user_private").update(upd).eq("id", me.id));
@@ -1506,13 +1932,18 @@ const FORMS = {
 
 /* ================= file inputs and selects ================= */
 const CHANGES = {
+  setLanguage(el) { const next = el.value; if (!LANG[next]) return; lang = next; lsSet("ks_lang", lang); applyLangBtn(); if (window.FCC_I18N) window.FCC_I18N.setLanguage(lang); refresh(); },
   est() { estimate(); },
   async progressPhoto(el) {
     const file = el.files && el.files[0]; if (!file) return;
     toast("Uploading photo...");
     const blob = await compress(file);
     const path = el.dataset.pid + "/" + el.dataset.ms + "-" + Date.now() + ".jpg";
-    await upload("progress", path, blob);
+    await upload("progress", path, blob, "image/jpeg", { projectId: el.dataset.pid });
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + el.dataset.pid + "/milestones/" + el.dataset.ms + "/photos", { key: path, caption: "" });
+      toast("Progress photo uploaded."); refresh(); return;
+    }
     await db(sb.from("progress_photos").insert({ project_id: el.dataset.pid, milestone_id: el.dataset.ms, path, uploaded_by: me.id }));
     toast("Photo added."); refresh();
   },
@@ -1523,6 +1954,10 @@ const CHANGES = {
     const blob = await compress(file);
     const path = el.dataset.pid + "/stages/" + el.dataset.stage + "-" + Date.now() + ".jpg";
     await upload("progress", path, blob);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.post("/projects/" + el.dataset.pid + "/stages/" + el.dataset.stage + "/photos", { key: path, caption: "" });
+      toast("Stage progress photo added."); refresh(); return;
+    }
     await db(sb.from("stage_photos").insert({ project_id: el.dataset.pid, stage_id: el.dataset.stage, path, uploaded_by: me.id }));
     toast("Stage photo added."); refresh();
   },
@@ -1533,6 +1968,10 @@ const CHANGES = {
     const blob = await compress(file, 900, 0.82);
     const path = me.id + "/profile-" + Date.now() + ".jpg";
     await upload("avatars", path, blob);
+    if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+      await window.KS_API.patch("/profile/avatar", { key: path });
+      me.avatar_path = path; toast("Profile photograph saved."); refresh(); return;
+    }
     const oldPath = me.avatar_path;
     await db(sb.from("profiles").update({ avatar_path: path }).eq("id", me.id));
     me.avatar_path = path;
@@ -1551,7 +1990,8 @@ const CHANGES = {
       const blob = await compress(files[i]);
       const path = me.id + "/" + Date.now() + "-" + i + ".jpg";
       await upload("portfolio", path, blob);
-      await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
+      if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) await window.KS_API.post("/fundis/me/portfolio", { key: path });
+      else await db(sb.from("fundi_photos").insert({ fundi_id: me.id, path }));
     }
     toast(files.length + " photo(s) added to your portfolio.");
     el.value = "";
@@ -1583,6 +2023,9 @@ document.addEventListener("change", e => { if (e.target && e.target.id === "cat"
 
 /* ================= start ================= */
 async function init() {
+  if (CFG.DATA_PROVIDER !== "mongodb" && configured() && !window.supabase) {
+    try { await loadSupabaseSdk(); } catch (error) { console.error("Legacy backend SDK:", error); }
+  }
   applyTheme(); applyLangBtn();
   window.addEventListener("hashchange", () => render());
 
@@ -1590,7 +2033,19 @@ async function init() {
   // request must never leave the visitor staring at the initial Loading screen.
   render();
 
-  if (configured() && window.supabase) {
+  if (CFG.DATA_PROVIDER === "mongodb" && window.KS_API) {
+    try {
+      const current = await Promise.race([
+        window.KS_API.get("/auth/me"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Authentication is taking too long. Public browsing is still available.")), 7000))
+      ]);
+      session = { user: { id: current.user.id, email: current.user.email } };
+      await loadMe();
+    } catch (e) {
+      if (e.status !== 401) console.error("Kazi Safi MongoDB startup:", e);
+      session = null; me = null; myFundi = null; myAgent = null;
+    }
+  } else if (configured() && window.supabase) {
     try {
       sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
       sb.auth.onAuthStateChange((ev, s2) => {

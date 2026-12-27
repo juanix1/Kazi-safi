@@ -1,89 +1,65 @@
-# Kazi Safi setup
+# Kazi Safi — MongoDB migration branch setup
 
-## Supabase project already connected
+This is the isolated migration branch: `migration/mongodb-atlas`. Production remains on Supabase until every acceptance gate below passes. Do not merge this branch into `main` or change the live Vercel provider flag early.
 
-Kazi Safi is connected to the existing Supabase project:
+## Architecture
 
-- Project: `juanix1's Project`
-- Region: `eu-west-1` (Ireland)
-- Project URL: `https://tyfisvdsztfcpvxxcnkg.supabase.co`
-- Browser key: Supabase publishable key in `config.js`
+- Frontend: Vercel project `kazi-safi`.
+- API: Node.js + Express on Render, defined by root `render.yaml`.
+- Database and GridFS file storage: MongoDB Atlas, database `kazi_safi`.
+- Frontend API path: same-origin `/api`, proxied by Vercel to `https://kazi-safi-mongodb-api.onrender.com/api`.
+- API entry point: root `server.js`.
+- Readiness endpoint: `GET /api/health/ready`.
 
-The database schema, Row Level Security policies, Data API permissions, photo buckets and Realtime chat publication have already been installed and verified.
+## Render environment
 
-**Do not run `backend/schema.sql` again on this live project.** It is the setup script for a fresh database; it contains table and policy creation statements that are not intended to be re-run.
+Create the Render service from `render.yaml`. Set the following secret values in Render's private Environment page only:
 
-## Browser configuration
+- `MONGODB_URI`: Atlas connection URI for the restricted `kazi_safi_backend` user.
+- `JWT_SECRET`: cryptographically random secret of at least 32 characters.
+- `PII_ENCRYPTION_KEY`: exactly 64 hexadecimal characters (32 random bytes) for AES-256-GCM identity-number encryption.
+- `RESEND_API_KEY` and `EMAIL_FROM`: verified Resend sender for password recovery and field-agent invitations.
+- Daraja sandbox values: `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`.
 
-The static frontend reads `config.js`. Its Project URL and `sb_publishable_...` key are public client values and are safe to ship to the browser. The publishable key is designed to be visible; database access is restricted by grants and Row Level Security.
+The blueprint sets `CLIENT_ORIGIN=https://kazi-safi-pi.vercel.app`, allows the stable migration preview through `ALLOWED_ORIGINS`, sets `MONGODB_DB_NAME=kazi_safi`, and configures the callback URL. It keeps sandbox and live collections disabled by default. Never commit credentials or paste database passwords into chat. Do not expose secrets in browser JavaScript.
 
-The frontend does not read `.env`. The existing `.env.example` is for the separate Express/MongoDB backend scaffold. Never put a Supabase secret key, legacy `service_role` key, database password, JWT secret or Cloudinary secret in `config.js`, browser code, or a public GitHub repository.
+For local development, copy `backend/.env.example` to a private, untracked `.env` file and use `npm install` then `npm run dev`.
 
-## Run locally
+## Implemented MongoDB API areas
 
-```bash
-cd ~/kazi-safi
-python -m http.server 8080
-```
+- Authentication: registration, login, logout, session restoration, one-time expiring password reset.
+- Profiles: client/fundi profiles, profile photo uploads, fundi portfolio.
+- Marketplace: public fundi directory and reviews, project posting, project dashboards, quotes, quote acceptance, project reference photos.
+- Delivery: milestones, work stages, progress photos, project activity, disputes, reviews, notifications.
+- Communication: project-scoped inbox and messaging.
+- Safety: participant safety reports and admin review endpoints.
+- Field agents: admin invitations, activation, assignment, agent inspection reports.
+- Administration: overview, users, project list, fundi identity review, fundi verification, field-agent management.
+- Files: MongoDB GridFS upload and delivery; identity documents are owner/admin-only, while progress and inspection evidence is limited to project participants and administrators.
+- Cookie-authenticated mutations require a same-origin CSRF token. The Vercel proxy keeps browser requests same-origin.
+- Payments: Daraja STK Push, Safaricom status queries, callback reconciliation, receipt/amount/phone matching, and guarded milestone status updates.
 
-Open `http://localhost:8080` in your browser.
+## Important security behaviour
 
-## Authentication settings
+- Fundi verification requires approved identity documents, a profile photo, and at least one reviewed portfolio image.
+- ID numbers are encrypted with AES-256-GCM. Production refuses to start without `PII_ENCRYPTION_KEY`.
+- Production readiness also requires configured email delivery.
+- M-Pesa sandbox is disabled by default. Live collections require both `MPESA_LIVE_PAYMENTS_ENABLED=true` and `MPESA_CUSTODY_APPROVED=true`.
+- A successful Daraja receipt does not automatically release funds. The current API records client acceptance and milestone state only; no fundi payout or refund execution is implemented.
+- A normal PayBill/Till settlement is not escrow or safeguarded custody. Keep real-money collections and payouts disabled until a compliant custody/payout/refund arrangement and Kenyan legal/security review are complete.
 
-In Supabase Dashboard:
+## Data migration and cutover gates
 
-1. Open Authentication > Providers > Email.
-2. For early testing, you may temporarily disable email confirmation. Re-enable it before public launch.
-3. After deploying, set Authentication > URL Configuration > Site URL to the real website URL.
-4. Add the deployed website URL to the Redirect URLs list if needed.
+The legacy Supabase project and live website are intentionally left unchanged. Before cutover:
 
-## Create the first administrator
+1. Export Supabase Auth users, all application tables, and all storage objects.
+2. Import records with stable legacy-ID mapping and account-claim/password-reset handling.
+3. Verify record counts, references, project histories, reviews, messages, and payment audit records.
+4. Verify storage object counts and private/public access rules.
+5. Configure Render secrets, deploy, and confirm `/api/health/ready`.
+6. Run automated CI and test registration, login, password recovery, profile uploads, project creation, quotes, project messaging, field-agent workflows, admin controls, and sandbox callbacks.
+7. Configure Vercel's `/api` proxy and test the production-domain cookie/session behaviour.
+8. Only then set `DATA_PROVIDER: "mongodb"` on the migration branch, deploy a preview, and perform final acceptance testing.
+9. Switch the production Vercel deployment only after the preview is verified and a rollback path is documented.
 
-1. Open the deployed or local Kazi Safi website and register your own account.
-2. In Supabase SQL Editor, run the following after replacing the email with the exact email used for registration:
-
-```sql
-update public.profiles
-set role = 'admin'
-where id = (
-  select id from auth.users
-  where email = 'YOUR-REGISTRATION-EMAIL'
-);
-```
-
-3. Log out and log in again. The Admin tab should appear.
-
-Do not share your password or paste private credentials into chat.
-
-## Payment safety
-
-Payments remain in **demo mode**. Test payments only update the demo milestone ledger; no real money is held or transferred.
-
-Before enabling real payments, Kazi Safi needs a licensed payment provider, secure server-side payment confirmation/webhooks, and legal and security review for Kenya. Do not promise users that the app holds real funds until this work is completed.
-
-
-## Project Assurance — field operations
-
-The live Kazi Safi Supabase project has the Project Assurance migration applied. For a fresh compatible database, run `backend/schema.sql` first, then run `backend/project_assurance.sql` in the Supabase SQL Editor.
-
-This adds:
-- Admin-controlled field-agent activation and project assignment.
-- Private field-inspection photo storage.
-- Inspection reports linked to delivered milestones.
-- Admin review and audit records.
-- A database-level release gate: projects with milestone totals of KSh 30,000 or more cannot release a milestone until an inspection for that milestone is approved.
-
-Field agents use an existing client account that an admin activates. Agents can submit reports but cannot approve reports or release money. Admins review inspection reports; clients still approve delivered work through the existing project flow.
-
-**Important:** This is the operational inspection foundation, not real escrow. The live beta must keep real payments disabled until a licensed payment partner, server-side M-Pesa callbacks, custody/payout arrangements, and Kenyan legal/compliance review are complete.
-
-
-## Payment safeguards foundation
-
-Run `backend/payment_safeguards.sql` on the existing Kazi Safi database after the current schema. It:
-- keeps `payments_enabled=false`, `payment_provider=none` and `demo_payments=false`;
-- requires a matching recorded customer payment before work can start, a milestone can be released, or a dispute can refund/release it;
-- prevents duplicate secured-in, release-out and refund-out ledger entries for a milestone;
-- retains the large-project field-inspection approval gate.
-
-This does **not** connect M-Pesa, create an escrow account, prove custody, or send payouts. Do not enable payments until a payment partner confirms in writing that it can hold marketplace funds under an appropriate safeguarded/trust arrangement and release/refund them according to Kazi Safi's milestone instructions.
+Do not pause, delete, or modify the legacy Supabase project during migration. Keep it available for rollback until post-cutover reconciliation is complete.

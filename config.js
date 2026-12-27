@@ -1,7 +1,6 @@
 // Kazi Safi browser configuration.
-// These are public client values: the publishable key is designed to be visible
-// in browser code. Never put a Supabase secret/service_role key in this file.
+// The browser communicates only with the same-origin Express API.
 window.KS_CONFIG = {
-  SUPABASE_URL: "https://tyfisvdsztfcpvxxcnkg.supabase.co",
-  SUPABASE_ANON_KEY: "sb_publishable_pK3s5znCwSZrIjmknRd8Cw_7RdJn4tJ"
+  DATA_PROVIDER: "mongodb",
+  API_BASE_URL: "/api"
 };
