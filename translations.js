@@ -118,14 +118,24 @@
   }
   function apply(root, lang){
     if (!root) return;
-    const dict = C[lang] || {};
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach(n=>{ const v=translateText(n.nodeValue,lang); if(v!==n.nodeValue)n.nodeValue=v; });
+    nodes.forEach(n=>{
+      if (!Object.prototype.hasOwnProperty.call(n,"__fccOriginalText")) n.__fccOriginalText=n.nodeValue;
+      const source=n.__fccOriginalText;
+      const next=translateText(source,lang);
+      if(next!==n.nodeValue)n.nodeValue=next;
+    });
     const els = root.querySelectorAll ? [root,...root.querySelectorAll("*")] : [root];
     els.forEach(el=>{
-      attrs.forEach(a=>{ if(el.hasAttribute && el.hasAttribute(a)){ const v=el.getAttribute(a); const next=translateText(v,lang); if(next!==v)el.setAttribute(a,next); }});
-      if(el.tagName==="OPTION" && el.textContent){ const v=el.textContent; const next=translateText(v,lang); if(next!==v)el.textContent=next; }
+      attrs.forEach(a=>{
+        if(el.hasAttribute && el.hasAttribute(a)){
+          const key="__fccOriginalAttr_"+a;
+          if(!Object.prototype.hasOwnProperty.call(el,key))el[key]=el.getAttribute(a);
+          const next=translateText(el[key],lang);
+          if(next!==el.getAttribute(a))el.setAttribute(a,next);
+        }
+      });
     });
     root.setAttribute && root.setAttribute("lang",lang);
   }
